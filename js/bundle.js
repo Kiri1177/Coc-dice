@@ -1,0 +1,983 @@
+(function(){
+var M={};
+M['config']=(function(){
+// 外部リンク。ここを書き換えると全ページに反映されます。
+const LINKS = { discord: "https://discord.gg/4HYUXEgx3", line: "https://lin.ee/PlMwYTl" };
+// タブ名・トップのタイトル・サブタイトルの上書き。空欄('')なら index.html に書いてある文字がそのまま使われます。
+const SITE = { tabTitle: "", title: "", subtitle: "" };
+
+return {LINKS,SITE};})();
+M['help']=(function(){
+// コマンド解説・入力サポートのデータ。ここを編集すると、ダイスツールとチャットの一覧が同時に変わります。
+// 接頭辞コマンド: 「使う」で入力欄に cmd がセットされ、カーソルがその直後に置かれる
+const PREFIX_CMDS=[
+ {cmd:'6dd',desc:'6版の成功判定。続けて技能値(例: 6dd60)'},
+ {cmd:'7dd',desc:'7版の成功判定。続けて技能値(例: 7dd60)'},
+ {cmd:'dd',desc:'登録キャラの技能名で判定。続けて技能名(例: dd目星)'},
+ {cmd:'cc',desc:'チンチロ。続けて回数も打てる(例: cc3)'},
+ {cmd:'使用 ',desc:'使用キャラの切り替え。続けて名前か番号'}];
+// 記号をまたぐコマンド: 数値2つ + 「振る」でコマンド文字列を組み立てて実行する
+const FORMS=[
+ {title:'能力値対抗(6版)',left:'自分',leftPh:'12',mid:'v',right:'相手',rightPh:'10',lmax:3,rmax:3,build:(x,y)=>x+'v'+y},
+ {title:'汎用ダイス',left:'個数',leftPh:'2',mid:'d',right:'面数',rightPh:'6',lmax:3,rmax:4,build:(x,y)=>x+'d'+y}];
+const HELP_DOCS=[
+ {title:"ダイス",items:[["1d100 / 2d6 / 3d6+2","汎用ダイス。1d100は決定的成功・致命的失敗を表示"],["cc / cc3","チンチロ。数字は回数(最大20)"]]},
+ {title:"判定",items:[["dd60 / 6dd60","6版の成功判定(技能値60)"],["7dd60","7版の成功判定(クリティカル〜ファンブル表示)"],["dd目星 / dd目星+10","登録キャラの技能で判定。補正も可"],["12v10","能力値対抗(6版)。成功値=50+(自分-相手)×5"]]},
+ {title:"キャラ",items:[["登録 (駒JSONを貼る)","ココフォリアの駒出力またはチャットパレットを登録"],["履歴","登録済みキャラの一覧"],["使用 名前","使用キャラの切り替え(番号も可)"],["確認","キャラのURLを表示"]]},
+ {title:"ステータス",items:[["ステータス","HP・MP・SANと能力値を表示"],["san-1d3 / hp+2 / mp=5","増減・設定。ダイスも可"]]},
+ {title:"行動順",items:[["開始 A B 自分","DEX順の行動順を作る(名前は登録キャラ)"],["終了","次の手番へ"],["A 追加 / ボス追加 名前 DEX / 除外 名前","途中参加・NPC・除外"],["戦闘終了","行動順を消す"]]},
+ {title:"その他",items:[["発狂表","一時的狂気・不定の狂気の症状表"],["make","6版キャラのランダム作成"]]}
+];
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+// act.use(cmd): 入力欄にセット / act.run(cmd): そのまま実行(ダイス画面なら実行、チャットなら投稿)
+function renderHelp(box,act){act=act||{};box.textContent='';
+ box.append(el('h4',null,'入力サポート'),el('p','hnote','「使う」を押すと入力欄に型がセットされます。続けて数字などを打つだけで送信できます。'));
+ PREFIX_CMDS.forEach(p=>{const r=el('div','hrow'),t=el('div','htxt');t.append(el('code',null,p.cmd.trim()),el('span','hd',p.desc));
+  const b=el('button','ghost','使う');b.type='button';b.addEventListener('click',()=>{if(act.use)act.use(p.cmd)});r.append(t,b);box.append(r)});
+ box.append(el('h4',null,'数値を入れて実行'));
+ FORMS.forEach(f=>{const w=el('div','mfw'),row=el('div','mf'),msg=el('div','hd err');w.append(el('div','hd',f.title));
+  const fld=(lab,ph,mx)=>{row.append(el('span',null,lab));const i=el('input');i.type='text';i.inputMode='numeric';i.maxLength=mx;i.placeholder=ph;i.setAttribute('aria-label',lab);row.append(i);return i};
+  const a=fld(f.left,f.leftPh,f.lmax);row.append(el('span','sep',f.mid));const b=fld(f.right,f.rightPh,f.rmax);
+  const go=el('button','btn sm','振る');go.type='button';
+  const fire=()=>{const x=a.value.trim(),y=b.value.trim();if(!/^\d{1,4}$/.test(x)||!/^\d{1,4}$/.test(y)){msg.textContent='数字を2つ入れてください';return}msg.textContent='';if(act.run)act.run(f.build(x,y))};
+  go.addEventListener('click',fire);[a,b].forEach(i=>i.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();fire()}}));
+  row.append(go);w.append(row,msg);box.append(w)});
+ HELP_DOCS.forEach(s=>{const h=el('h4',null,s.title),dl=el('dl');s.items.forEach(([c,d])=>{dl.append(el('dt',null,c),el('dd',null,d))});box.append(h,dl)})}
+
+return {PREFIX_CMDS,FORMS,HELP_DOCS,renderHelp};})();
+M['dice-core']=(function(){
+// ダイス判定ロジック(Code.gsからの移植)。UIは含まない。
+
+var MAX_CC=20, MAX_LIB=10, AB=['STR','CON','POW','DEX','APP','SIZ','INT','EDU'];
+var HELP=[['cc / cc3','チンチロ(回数指定、最大20)'],['dd(60)','CoC6版の成功判定'],['7dd(60)','CoC7版の成功判定'],['2d6 / 3d6+2','汎用ダイス。1d100は決定的成功・致命的失敗を表示'],
+['登録','「登録」の後ろにココフォリアの駒出力(またはいあきゃらのチャットパレット)を貼る。改行して貼ってOK'],['確認','登録キャラのURLを表示'],['ステータス','HP・MP・SANと能力値を表示'],['san-3','HP・MP・SANの増減。hp+2 / mp=5 / san-1d3 も可'],['履歴','保存したキャラの一覧'],['使用 名前','キャラを切り替える(番号も可)'],
+['dd目星','登録した技能で判定。dd 目星+10 のように補正も可'],['開始 A B 自分','行動順(DEX順)を作って一番手を指名。名前は保存キャラ。「自分」は使用中のキャラ'],['終了','次の人の手番へ'],['A 自分 追加','途中参加をDEX順に追加'],['ボス追加 名前 DEX','NPCを行動順に追加'],['除外 名前','行動順から外す(番号も可)'],['戦闘終了','行動順を消す'],['発狂表','一時的狂気・不定の狂気の症状表'],['12v10','能力値対抗(CoC6版)。成功値=50+(自分-相手)×5'],['make','CoC6版のキャラシをランダム作成'],['clear','画面のログを消す']];
+function buildHelp(){return HELP.map(function(h){return h[0]+'\n　'+h[1]}).join('\n\n')}
+
+// ---- storage ----
+var S={lib:[],active:-1,turn:null,next:1};
+function load(){try{var r=localStorage.getItem('coc_dice');if(r)S=Object.assign(S,JSON.parse(r))}catch(e){}}
+function save(){try{localStorage.setItem('coc_dice',JSON.stringify(S))}catch(e){}}
+load();
+function cur(){return S.lib[S.active]||null}
+function ri(a,b){return Math.floor(Math.random()*(b-a+1))+a}
+function rs(n,s,add){var x=add||0;for(var i=0;i<n;i++)x+=ri(1,s);return x}
+function nk(s){return String(s).replace(/[\s　]+/g,'').replace(/\*/g,'×')}
+function nn(s){return String(s).normalize('NFKC').replace(/\s+/g,'').toUpperCase()}
+
+// ---- dice ----
+function rollNdm(t){var m=t.match(/^(\d{1,3})d(\d{1,4})([+-]\d{1,5})?$/i);if(!m)return null;
+ var n=+m[1],s=+m[2],mod=+(m[3]||0);if(n<1||n>100||s<2||s>1000)return 'ダイスの数は1〜100個、面数は2〜1000で指定してください。';
+ var r=[];for(var i=0;i<n;i++)r.push(ri(1,s));var tot=r.reduce(function(a,b){return a+b},0)+mod;var ms=mod?(mod>0?'+'+mod:''+mod):'';var mk='';
+ if(n===1&&s===100){if(r[0]<=5)mk='[決定的成功]';else if(r[0]>=96)mk='[致命的失敗]'}
+ var o=n+'D'+s+ms+' → '+tot+mk;if(n>1)o+=' ('+r.join(',')+')'+ms;return o}
+function coc7(t){var m=t.match(/^7dd\(?(\d{1,3})\)?$/i);if(!m)return null;var k=+m[1],r=ri(1,100),x;
+ if(r===1)x='クリティカル';else if((k<50&&r>=96)||(k>=50&&r===100))x='ファンブル';else if(r<=Math.floor(k/5))x='イクストリーム成功';else if(r<=Math.floor(k/2))x='ハード成功';else if(r<=k)x='レギュラー成功';else x='失敗';
+ return '1D100<='+k+' → '+r+' '+x}
+function judge6(k){var r=ri(1,100),ok=r<=k,mk='';if(ok&&r<=5)mk='[決定的成功]';else if(!ok&&r>=96)mk='[致命的失敗]';return '1D100<='+k+' → '+r+mk+' '+(ok?'成功':'失敗')}
+function coc6(t){var m=t.match(/^dd\s*\(?(\d{1,3})\)?$/i);return m?judge6(+m[1]):null}
+function resist(t){var m=t.match(/^\(?(\d{1,3})\)?v\(?(\d{1,3})\)?$/i);if(!m)return null;var a=+m[1],b=+m[2],rate=Math.max(0,Math.min(100,50+(a-b)*5)),r=ri(1,100),ok=r<=rate,mk='';
+ if(ok&&r<=5)mk='[決定的成功]';else if(!ok&&r>=96)mk='[致命的失敗]';return a+'v'+b+' 1D100<='+rate+' → '+r+mk+' '+(ok?'成功':'失敗')}
+
+// ---- chinchiro ----
+function jc(d){var s=d.slice().sort(function(a,b){return a-b});
+ if(s[0]===1&&s[2]===1)return{n:'ピンゾロ',m:5};if(s[0]===s[2])return{n:'ゾロ目('+s[0]+')',m:3};if(s[0]===4&&s[1]===5&&s[2]===6)return{n:'シゴロ',m:2};if(s[0]===1&&s[1]===2&&s[2]===3)return{n:'ヒフミ',m:-2};
+ if(s[0]===s[1])return{n:s[2]+'の役',m:1};if(s[1]===s[2])return{n:s[0]+'の役',m:1};return{n:'役なし',m:0}}
+function ccOnce(){var th=[];for(var i=0;i<3;i++){var d=[ri(1,6),ri(1,6),ri(1,6)],j=jc(d);th.push(d.join(',')+'　　'+j.n);
+ if(j.n!=='役なし'){var f=j.m<0?j.n+' 負け'+Math.abs(j.m)+'倍':j.m===1?j.n:j.n+' 勝ち'+j.m+'倍';return{th:th,f:f}}}return{th:th,f:'役なし 負け'}}
+function chinchiro(t){var m=t.match(/^cc(\d{1,2})?$/i);if(!m)return null;var n=+(m[1]||1);if(n<1||n>MAX_CC)return '回数は1〜'+MAX_CC+'で指定してください。';
+ var b=[];for(var i=1;i<=n;i++){var r=ccOnce(),l=[i+'回目'];r.th.forEach(function(x,k){l.push((k+1)+'投目: '+x)});l.push('結果: '+r.f);b.push(l.join('\n'))}return 'チンチロ\n'+b.join('\n\n')}
+
+// ---- make ----
+function db(t){if(t<=12)return '-1D6';if(t<=16)return '-1D4';if(t<=24)return '0';if(t<=32)return '+1D4';if(t<=40)return '+1D6';return '+'+(1+Math.ceil((t-40)/16))+'D6'}
+function make(t){if(t.toLowerCase()!=='make')return null;var STR=rs(3,6),CON=rs(3,6),POW=rs(3,6),DEX=rs(3,6),APP=rs(3,6),SIZ=rs(2,6,6),INT=rs(2,6,6),EDU=rs(3,6,3);
+ return ['名前：　　　性別：','職業：　　　年齢：','STR：'+STR,'CON：'+CON,'POW：'+POW,'DEX：'+DEX,'APP：'+APP,'SIZ：'+SIZ,'INT：'+INT,'EDU：'+EDU,'',
+ 'HP：'+Math.ceil((CON+SIZ)/2)+'　　MP：'+POW+'　　正気度：'+POW*5+'　　IDE：'+INT*5+'　　幸運：'+POW*5+'　　知識：'+EDU*5+'　　回避：'+DEX*2+'　　db：'+db(STR+SIZ),
+ '―――――――','[技能](職業技能点：'+EDU*20+'　興味技能点：'+INT*10+')','','[持ち物]','','[プロフィール]'].join('\n')}
+
+// ---- insanity ----
+var INS=[['一時的狂気(1D10)',['気絶する、または悲鳴をあげて立ちすくむ','その場から逃げ出す(パニック)','泣く・笑う・叫ぶなど感情が爆発する','早口で意味の通らない言葉をまくし立てる','近くにいる相手に攻撃を加えようとする','ありもしないものが見える、聞こえる(幻覚・妄想)','他人の言葉や動作を無意識に繰り返す','食べ物ではないものを口にしようとする','ぼんやりして反応できなくなる','体が固まって動けなくなる']],
+['不定の狂気(1D10)',['記憶があいまいになる(健忘)','理由のない恐れが続く(恐怖症)','特定の物や行動に強くこだわる(強迫観念・収集癖)','周囲が自分を狙っていると思い込む(被害妄想)','性格や好みが変わってしまう','暴力的になり、すぐ手が出る','ささいなことで笑い出す・泣き出す(情緒不安定)','ものを盗んだり隠したりしてしまう(盗癖)','眠れない、または悪夢が続く','現実感が薄れ、自分が自分でないように感じる']]];
+function insanity(t){return t==='発狂表'?INS.map(function(x){return x[0]+'\n'+x[1].map(function(l,i){return (i+1)+'. '+l}).join('\n')}).join('\n\n'):null}
+
+// ---- character ----
+function parsePalette(text){var o={};String(text).normalize('NFKC').split(/\r?\n/).forEach(function(l){var m=l.trim().match(/^CCB<=([0-9*]+)\s*【(.+?)】/i);if(!m)return;var p=m[1].split('*');if(p.length>2||p.some(function(x){return x===''}))return;o[nk(m[2])]=p.reduce(function(a,b){return a*parseInt(b,10)},1)});return o}
+function parseCoco(body){var obj;try{obj=JSON.parse(body)}catch(e){return null}var d=obj&&obj.data;if(!d||typeof d!=='object')return null;var st={},mx={},ab={};
+ (d.status||[]).forEach(function(s){var l=String(s.label).normalize('NFKC').toUpperCase();if(l==='正気度'||l==='SAN値')l='SAN';var v=Number(s.value);if(!isNaN(v))st[l]=v;var m=Number(s.max);if(s.max!=null&&s.max!==''&&!isNaN(m))mx[l]=m});
+ (d.params||[]).forEach(function(p){var k=String(p.label).normalize('NFKC').toUpperCase(),v=parseInt(p.value,10);if(AB.indexOf(k)>=0&&!isNaN(v))ab[k]=v});
+ return{name:d.name?String(d.name):'',url:d.externalUrl?String(d.externalUrl).trim():'',commands:String(d.commands||''),st:st,mx:mx,ab:ab}}
+function register(text){var m=String(text).trim().match(/^登録(?:[\s　]+([\s\S]*))?$/);if(!m)return null;var body=(m[1]||'').trim(),name='',url='',sk,ab={},st={},mx={};
+ if(body.charAt(0)==='{'){var c=parseCoco(body);if(!c)return 'ココフォリアのデータを読み取れませんでした。コピーした内容が途中で切れていないか確認してください。';name=c.name;url=/^https?:\/\//.test(c.url)?c.url:'';ab=c.ab;st=c.st;mx=c.mx;sk=parsePalette(c.commands)}
+ else{sk=parsePalette(body);AB.forEach(function(k){if(sk[k+'×5']!==undefined)ab[k]=sk[k+'×5']/5})}
+ AB.forEach(function(k){if(ab[k]!==undefined&&sk[k+'×5']===undefined)sk[k+'×5']=ab[k]*5});
+ var names=Object.keys(sk);if(!names.length)return '「登録」の後ろに、ココフォリアの駒出力を貼り付けてください。\n(いあきゃらのチャットパレットでも可。URLだけでは読み込めません)';
+ var cnt=names.filter(function(k){return !/×5$/.test(k)}).length;
+ var calc=(ab.CON!==undefined&&ab.SIZ!==undefined)?Math.ceil((ab.CON+ab.SIZ)/2):undefined;
+ var hp=st.HP!==undefined?st.HP:calc,mp=st.MP!==undefined?st.MP:ab.POW,san=st.SAN!==undefined?st.SAN:(ab.POW!==undefined?ab.POW*5:undefined);
+ if(san!==undefined)sk['正気度']=san;
+ var ch={name:name||'名無し',url:url,skills:sk,hp:hp,mp:mp,san:san,hpMax:mx.HP!==undefined?mx.HP:(calc!==undefined?calc:hp),mpMax:mx.MP!==undefined?mx.MP:(ab.POW!==undefined?ab.POW:mp),t:Date.now()};
+ var i=S.lib.findIndex(function(x){return x.name===ch.name});
+ if(i>=0){ch.id=S.lib[i].id;S.lib[i]=ch}else{if(S.lib.length>=MAX_LIB){var o=0;S.lib.forEach(function(x,k){if(x.t<S.lib[o].t)o=k});S.lib.splice(o,1)}ch.id=S.next++;S.lib.push(ch);i=S.lib.length-1}
+ S.active=S.lib.indexOf(ch)>=0?S.lib.indexOf(ch):i;save();
+ var L=['登録しました:'+ch.name+'(技能'+cnt+'件)'];var al=AB.filter(function(k){return ab[k]!==undefined}).map(function(k){return k+ab[k]});if(al.length)L.push(al.join(' '));
+ var s2=[];if(hp!==undefined)s2.push('HP'+hp);if(mp!==undefined)s2.push('MP'+mp);if(san!==undefined)s2.push('正気度'+san);if(s2.length)L.push(s2.join(' '));L.push('例: dd(目星)');return L.join('\n')}
+function abil(c,k){var v=c.skills[k+'×5'];return v===undefined?undefined:v/5}
+function statMax(c){var con=abil(c,'CON'),siz=abil(c,'SIZ'),pow=abil(c,'POW');return{HP:c.hpMax!==undefined?c.hpMax:(con!==undefined&&siz!==undefined?Math.ceil((con+siz)/2):undefined),MP:c.mpMax!==undefined?c.mpMax:pow,SAN:99-(c.skills['クトゥルフ神話']||0)}}
+function statCur(c,k){var v=c[k.toLowerCase()];if(v!=null)return v;if(k==='SAN'){var p=abil(c,'POW');return p!==undefined?p*5:undefined}return statMax(c)[k]}
+function statusCmd(t){if(t!=='ステータス')return null;var c=cur();if(!c)return noChar();var mx=statMax(c);
+ function one(l,k){var v=statCur(c,k),m=mx[k];return l+' '+(v===undefined?'?':v)+(m===undefined?'':'/'+m)}
+ var ab=AB.filter(function(k){return abil(c,k)!==undefined}).map(function(k){return k+abil(c,k)});var L=[c.name,one('HP','HP')+'　'+one('MP','MP')+'　'+one('SAN','SAN')];if(ab.length)L.push(ab.join(' '));return L.join('\n')}
+function noChar(){return '登録されていません。「登録」のあとにココフォリアの駒出力を貼り付けてください。'}
+function statusUpd(t){var m=t.match(/^(hp|mp|san|正気度)\s*([+\-−ー=])\s*(\d{1,4}|\d{1,2}d\d{1,3})$/i);if(!m)return null;var c=cur();if(!c)return noChar();
+ var w=m[1].toLowerCase(),key=w==='hp'?'HP':w==='mp'?'MP':'SAN',op=(m[2]==='+'||m[2]==='=')?m[2]:'-',v=statCur(c,key);if(v===undefined)return key+'の値が登録されていません。';
+ var amt,ex=m[3].toUpperCase(),dm=m[3].match(/^(\d+)d(\d+)$/i);if(dm){amt=rs(+dm[1],+dm[2]);ex+='='+amt}else amt=parseInt(m[3],10);
+ var nx=op==='+'?v+amt:op==='-'?v-amt:amt,mx=statMax(c)[key],note='';if(mx!==undefined&&nx>mx){nx=mx;note=',上限'}if(nx<0)nx=0;
+ c[key.toLowerCase()]=nx;if(key==='SAN')c.skills['正気度']=nx;c.t=Date.now();save();return c.name+' '+key+' '+v+' → '+nx+' ('+op+ex+note+')'}
+function confirmCmd(t){if(t!=='確認')return null;var c=cur();if(!c)return noChar();return c.url?c.name+'\n'+c.url:c.name+'\n(URLは登録されていません)'}
+function history(t){if(t!=='履歴')return null;if(!S.lib.length)return '保存されたキャラはありません。';var a=cur();return '保存済みのキャラ\n'+S.lib.map(function(c,k){return (k+1)+'. '+c.name+(c===a?'(使用中)':'')}).join('\n')+'\n\n切り替えは「使用 名前」(番号でも可)'}
+function findLib(q0){var q=nn(q0),i;if(/^\d+$/.test(q)&&S.lib[+q-1])return{c:S.lib[+q-1]};
+ var ex=S.lib.filter(function(c){return nn(c.name)===q});if(ex.length)return{c:ex[0]};var pre=S.lib.filter(function(c){return nn(c.name).indexOf(q)===0});
+ if(pre.length===1)return{c:pre[0]};return{cands:pre}}
+function useCmd(t){var m=t.match(/^使用\s+(.+)$/);if(!m)return null;var r=findLib(m[1]);if(!r.c)return r.cands.length?'候補: '+r.cands.map(function(c){return c.name}).join(', '):'「'+m[1]+'」は見つかりません。「履歴」で確認できます。';
+ S.active=S.lib.indexOf(r.c);save();return '使用キャラを「'+r.c.name+'」に切り替えました。'}
+function ddNamed(t){var m=t.match(/^dd(?:\s+|(?=[(\d]|[^\x00-\x7F]|SAN(?![A-Z])|(?:STR|CON|POW|DEX|APP|SIZ|INT|EDU)[×*]))(.+)$/i);if(!m)return null;var inner=m[1].trim();if(inner.charAt(0)==='('&&inner.slice(-1)===')')inner=inner.slice(1,-1);
+ var mm=inner.match(/^(.+?)([+-]\d{1,3})?$/),mod=parseInt(mm[2]||'0',10),inp=nk(mm[1]),base,label;
+ if(/^\d+$/.test(inp)){base=+inp;label=inp}else{var c=cur();if(!c)return noChar();var q=(inp.toUpperCase()==='SAN'?'正気度':inp).toUpperCase(),keys=Object.keys(c.skills),f=keys.filter(function(k){return k.toUpperCase()===q})[0];
+  if(!f){var cs=keys.filter(function(k){return k.toUpperCase().indexOf(q)===0});if(cs.length!==1)return cs.length?'候補: '+cs.join(', '):'技能「'+mm[1]+'」が見つかりません。';f=cs[0]}base=c.skills[f];label=f}
+ return label+(mod?(mod>0?'+'+mod:''+mod):'')+' '+judge6(Math.max(0,base+mod))}
+
+// ---- turn order ----
+function dexOf(c){var v=c.skills['DEX×5'];return v===undefined?undefined:v/5}
+function pick(tokens){var out=[],miss=[],seen={};tokens.forEach(function(w){var c;if(w==='自分')c=cur();else{var r=findLib(w);c=r.c}
+ if(!c){miss.push(w);return}if(seen[c.name])return;seen[c.name]=1;var d=dexOf(c);if(d===undefined){miss.push(c.name);return}out.push({n:c.name,d:d,r:Math.random()})});
+ out.sort(function(a,b){return (b.d-a.d)||(a.r-b.r)});return{e:out,miss:miss}}
+function ml(a){return a.length?'\n(登録なし・DEXなし: '+a.join(' ')+')':''}
+function olist(T,mark){return T.order.map(function(e,k){return (mark&&k===T.i?'▶':'')+(k+1)+'. '+e.n+'　DEX'+e.d}).join('\n')}
+function ins(T,e){var p=T.order.length;for(var k=0;k<T.order.length;k++)if(T.order[k].d<e.d){p=k;break}T.order.splice(p,0,e);if(p<=T.i){T.i++;return true}return false}
+function prompt_(T,head){return (head||'')+T.order[T.i].n+'の手番です('+(T.i+1)+'/'+T.order.length+')'}
+function turn(raw){var t=raw.normalize('NFKC').trim(),m;
+ if(t==='終了'){if(!S.turn)return null;var T=S.turn,h='';T.i++;if(T.i>=T.order.length){T.i=0;T.r++;h='ラウンド'+T.r+'\n'}save();return prompt_(T,h)}
+ if(t==='戦闘終了'){if(!S.turn)return null;S.turn=null;save();return '行動順を終了しました。'}
+ if((m=t.match(/^(?:ボス|敵|NPC)追加\s+(.+?)\s+(\d{1,3})$/i))){if(!S.turn)return '行動順がありません。先に「開始」してください。';var e={n:m[1],d:+m[2]},nx=ins(S.turn,e);save();return '追加しました\n・'+e.n+'(DEX'+e.d+') '+(nx?'次のラウンドから':'このラウンドから')+'\n\n行動順 ラウンド'+S.turn.r+'\n'+olist(S.turn,true)}
+ if((m=t.match(/^除外\s+(.+)$/))){if(!S.turn)return null;var T2=S.turn,q=nn(m[1]),idx=-1;if(/^\d+$/.test(q)&&T2.order[+q-1])idx=+q-1;else{var h2=[];T2.order.forEach(function(e,k){if(nn(e.n)===q)h2.unshift(k);else if(nn(e.n).indexOf(q)===0)h2.push(k)});if(h2.length>1&&nn(T2.order[h2[0]].n)!==q)return '候補: '+h2.map(function(k){return (k+1)+'. '+T2.order[k].n}).join(', ');if(h2.length)idx=h2[0]}
+  if(idx<0)return '「'+m[1]+'」は行動順にいません。';var rm=T2.order.splice(idx,1)[0];if(!T2.order.length){S.turn=null;save();return '「'+rm.n+'」を外しました。行動順が空になったので終了しました。'}
+  var note='「'+rm.n+'」を行動順から外しました。';if(idx<T2.i)T2.i--;else if(idx===T2.i){var hh=note+'\n';if(T2.i>=T2.order.length){T2.i=0;T2.r++;hh+='ラウンド'+T2.r+'\n'}save();return prompt_(T2,hh)}save();return note+'\n\n行動順 ラウンド'+T2.r+'\n'+olist(T2,true)}
+ var tk=t.split(/\s+/);
+ if(tk[tk.length-1]==='追加'||tk[0]==='追加'){if(!S.turn)return null;var ws=tk.filter(function(w){return w!=='追加'});if(!ws.length)return null;var p=pick(ws),ad=[],dup=[];
+  p.e.forEach(function(e){if(S.turn.order.some(function(o){return o.n===e.n})){dup.push(e.n);return}var nx2=ins(S.turn,{n:e.n,d:e.d});ad.push('・'+e.n+'(DEX'+e.d+') '+(nx2?'次のラウンドから':'このラウンドから'))});
+  if(!ad.length&&!dup.length)return '追加できませんでした。'+ml(p.miss);save();var L=[];if(ad.length)L.push('追加しました\n'+ad.join('\n'));if(dup.length)L.push('(すでに参加: '+dup.join(' ')+')');return L.join('\n')+ml(p.miss)+'\n\n行動順 ラウンド'+S.turn.r+'\n'+olist(S.turn,true)}
+ if(tk[0]==='開始'||tk[tk.length-1]==='開始'){var ws2=tk.filter(function(w){return w!=='開始'});if(!ws2.length)return null;var p2=pick(ws2);if(!p2.e.length)return '行動順を作れませんでした。'+ml(p2.miss);
+  S.turn={order:p2.e.map(function(e){return{n:e.n,d:e.d}}),i:0,r:1};save();return '行動順\n'+olist(S.turn,false)+ml(p2.miss)+'\n\n'+prompt_(S.turn,'ラウンド1\n')}
+ return null}
+
+// ---- dispatch ----
+function handle(raw){var t=raw.normalize('NFKC').trim();if(/^6dd/i.test(t))t=t.slice(1);if(t.toLowerCase()==='help')return buildHelp();
+ return turn(raw)||make(t)||register(raw)||confirmCmd(t)||history(t)||useCmd(t)||statusUpd(t)||statusCmd(t)||insanity(t)||resist(t)||chinchiro(t)||coc7(t)||coc6(t)||ddNamed(t)||rollNdm(t)||null}
+
+
+
+
+return {handle,S,cur,save,statMax,statCur};})();
+M['san-meter']=(function(){
+// サイト内SAN値メーターと「画面侵食」演出。状態は localStorage('coc_san') に保存。
+const KEY='coc_san';
+const $=i=>document.getElementById(i);
+const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const st={cur:65,max:65,fx:!reduced};
+try{const r=JSON.parse(localStorage.getItem(KEY)||'null');if(r&&typeof r==='object'){const m=+r.max>0?+r.max:65;st.max=m;st.cur=Math.max(0,Math.min(m,Number.isFinite(+r.cur)?+r.cur:m));if(typeof r.fx==='boolean')st.fx=r.fx}}catch(e){}
+const persist=()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}};
+const d=k=>1+Math.floor(Math.random()*k);
+// 段階: 0=通常 / 1=SAN40-59 / 2=SAN20-39 / 3=SAN1-19 / 4=SAN0
+const stage=()=>st.cur<=0?4:st.cur<=19?3:st.cur<=39?2:st.cur<=59?1:0;
+const getSan=()=>st.cur;
+const getFx=()=>st.fx;
+const rollLoss=k=>d(k);
+let deadT=[],gTimer=null;
+
+function apply(){repair();const b=document.body.classList;[1,2,3,4].forEach(i=>b.remove('san-'+i));const s=stage();if(s)b.add('san-'+s);b.toggle('fx-off',!st.fx);
+ document.body.style.setProperty('--red',Math.max(0,Math.min(1,(30-st.cur)/30)).toFixed(3));   // 赤い縁・彩度低下の強さ(SAN30で0 → SAN0で1)
+ document.body.style.setProperty('--dark',Math.max(0,Math.min(1,(45-st.cur)/45)).toFixed(3));   // 四隅の暗さ(SAN45で0 → SAN0で1)
+ $('sanCur').textContent=st.cur;$('sanMax').textContent=st.max;$('sanRescue').hidden=st.cur>0||st.fx;   // 画面荒れON中は演出側のボタン/メーターのメニューがあるので出さない。OFFのとき(演出なし)だけ、SAN0で出す
+ 
+ document.querySelectorAll('[data-san-fx]').forEach(c=>{c.checked=st.fx});
+ document.querySelectorAll('[data-san-state]').forEach(p=>{p.textContent='現在 SAN '+st.cur+' / '+st.max});
+ document.dispatchEvent(new CustomEvent('san:change'))}
+function flash(n){const f=$('sanFlash');f.textContent='−'+n;f.classList.remove('go');void f.offsetWidth;f.classList.add('go')}
+// SAN 0 の演出: ノイズが画面全体に広がる → 固まる → 急に落ちて真っ暗 → 文字が荒れながら現れる
+const DEAD_TEXT='探索者は深淵に呑まれた';
+const GL=['▓','▒','░','█','◆','■','●','縺','繧','繝','蜷','蛹','荳','蠎','譁','螟','譛','蜉'];
+const rg=()=>GL[Math.floor(Math.random()*GL.length)];
+const rr=(a,b)=>a+Math.random()*(b-a);
+const SPREAD=3600,FREEZE=3800,CRASH=4700,P2=5600,END=P2+7000;   // ms
+function hideDead(){deadT.forEach(clearTimeout);deadT=[];const e=$('dead');e.hidden=true;e.className='';$('deadT').classList.remove('gx');$('deadBars').textContent='';document.body.classList.remove('dead-play')}
+// ノイズがじわじわ激しくなり、最後に画面を覆い尽くす(本物の砂嵐: 低解像度の乱数画像を毎フレーム描き直して拡大表示)
+//  p(激化の度合い)= (経過/SPREAD)^2.2 …最初はゆっくり、後半ほど一気に。
+//  粒の数(cover)・明るさ(amp)・色つきの粒(col)・走査線とロール(--p)がすべて p に連動し、p≥0.8 で隙間なく覆う
+const NW=480,NH=270,FRAME=50;
+const intensity=t=>Math.min(1,Math.pow(Math.max(0,t)/SPREAD,2.2));
+function staticLoop(){const cv=$('deadNoise'),e=$('dead');cv.width=NW;cv.height=NH;const ctx=cv.getContext('2d');if(!ctx)return;const img=ctx.createImageData(NW,NH),d=img.data;let t=0;
+ (function frame(){const p=intensity(t),cover=Math.min(1,p*1.25),amp=.35+.65*p,col=Math.max(0,(p-.45)/.55),a0=Math.round(110+145*p);
+  for(let i=0,o=0;i<NW*NH;i++,o+=4){
+   if(Math.random()<cover){const v=Math.round(40+Math.random()*215*amp);
+    if(Math.random()<col*.45){d[o]=Math.random()*255;d[o+1]=Math.random()*255;d[o+2]=Math.random()*255}else{d[o]=d[o+1]=d[o+2]=v}
+    d[o+3]=cover>=1?255:a0}
+   else d[o+3]=0}
+  ctx.putImageData(img,0,0);e.style.setProperty('--p',p.toFixed(3));
+  t+=FRAME;if(t<=FREEZE)deadT.push(setTimeout(frame,FRAME))})()}   // FREEZE で止まる = 最後の砂嵐のまま固まる
+// 画面の横帯を数本、一瞬だけ不規則にずらす
+function tear(n){const box=$('deadBars');box.textContent='';
+ for(let i=0;i<n;i++){const d=document.createElement('div');d.className='bar';d.style.setProperty('top',rr(0,96).toFixed(1)+'%');d.style.setProperty('height',rr(1,9).toFixed(1)+'%');d.style.setProperty('transform','translateX('+rr(-35,35).toFixed(1)+'vw)');box.append(d)}
+ deadT.push(setTimeout(()=>{box.textContent=''},rr(70,130)))}
+// 文字化けのまま1文字ずつ、不規則なタイミングで正体を現す。赤い「呑まれた」は一度現れたあと、2回ぶれる
+function decode(sp){const lock=sp.map((_,i)=>600+i*120+Math.random()*280),last=Math.max(...lock)+500;let T=0;
+ (function step(){sp.forEach((s,i)=>{const L=lock[i],red=i>=7,bad=T<L||(red&&((T>=L&&T<L+80)||(T>=L+220&&T<L+290)));s.textContent=bad?rg():DEAD_TEXT[i]});
+  T+=60;if(T<=last)deadT.push(setTimeout(step,60))})()}
+// 文字と画面が一瞬ガタッとずれる
+function jolt(){const t=$('deadT');t.classList.add('gx');t.style.setProperty('--dx',rr(-14,14).toFixed(1)+'px');tear(Math.floor(rr(2,5)));deadT.push(setTimeout(()=>t.classList.remove('gx'),rr(80,150)))}
+function showDead(){if(!st.fx)return;hideDead();const e=$('dead'),t=$('deadT'),at=(ms,f)=>deadT.push(setTimeout(f,ms));
+ t.textContent='';const sp=[...DEAD_TEXT].map((ch,i)=>{const s=document.createElement('span');s.textContent=rg();s.dataset.i=String(i);if(i>=7)s.className='r';t.append(s);return s});
+ document.body.classList.add('dead-play');e.hidden=false;e.style.setProperty('--p','0');
+ staticLoop();
+ [300,700,1050,1350,1650,1900,2150,2400,2600,2800,3000,3200,3400].forEach((ms,i)=>{at(ms,()=>burst(i%2?'warp':'chroma'));at(ms+60,()=>tear(1+Math.floor(intensity(ms)*5)))});   // 激しくなるほど背後のページも崩れ、横帯が増える
+ at(FREEZE,()=>e.classList.add('frz'));                 // 固まる
+ at(CRASH,()=>e.classList.add('crash'));                // 急に真っ暗(落ちる)
+ at(P2,()=>{e.classList.add('p2');decode(sp);tear(5);at(140,()=>tear(4));at(310,()=>tear(5))});
+ let j=P2+1500;(function sched(){j+=rr(450,1300);if(j<END-1200){at(j,jolt);sched()}})();
+ at(END,()=>{e.classList.add('off');at(380,hideDead)})}
+function sanLoss(n){n=Math.min(Math.max(0,n|0),st.cur);if(!n)return 0;const prev=st.cur;st.cur-=n;persist();apply();flash(n);if(prev>0&&st.cur===0)showDead();return n}
+function resetSan(){st.cur=st.max;persist();hideDead();apply()}
+// 自分の記録の部屋のコマンド用: SANを直接書き換える。0になればSAN0演出、減ればノイズの閃き、0から上げれば演出を止める。実際の値を返す
+function editSan(n){const prev=st.cur;st.cur=Math.max(0,Math.min(st.max,n|0));persist();apply();if(st.cur>0)hideDead();else if(prev>0)showDead();if(st.cur<prev)flash(prev-st.cur);return st.cur}
+function setSan(n){st.cur=Math.max(0,Math.min(st.max,n|0));persist();hideDead();apply()}   // 分岐点に戻るとき、その地点に合うSAN値にする
+// ダイスの結果文字列にファンブルが含まれていたらSANを1D3減らす
+function checkFumble(cmd,res){if(typeof res!=='string'||/^\s*(help|発狂表)\s*$/i.test(cmd))return 0;return /致命的失敗|ファンブル/.test(res)?sanLoss(d(3)):0}
+
+// 操作パネル(右下メーターのポップアップと「設定」の両方に同じものを置く)
+function mountControls(el){const w=document.createElement('div');w.className='san-ctl';
+ w.innerHTML='<h3>SAN値・演出</h3><p class="muted small" data-san-state></p><p class="warn small">※点滅・ノイズ・色ずれを含みます。光の刺激で気分が悪くなる方は、エフェクトをOFFにしてください。</p><div class="ctl"><button class="ghost" type="button" data-san-act="reset">SAN値全回復(リセット)</button><label class="chk"><input type="checkbox" data-san-fx> 画面荒れエフェクト</label><button class="ghost" type="button" data-san-act="intro">導入演出をもう一度見る</button></div>';el.append(w);apply()}
+function pop(o){$('sanPop').hidden=!o;$('sanMeter').setAttribute('aria-expanded',String(o))}
+
+// --- 画面荒れ(SAN40以下で文字・枠が一瞬グリッチ) ---
+const GARB='▓▒░█#@%&§¶ｱｲｳｴｵ縺繧ｼ';
+const garble=t=>[...t].map(c=>/\s/.test(c)||Math.random()>.55?c:GARB[Math.floor(Math.random()*GARB.length)]).join('');
+const pick=sel=>{const a=[...document.querySelectorAll('.view:not([hidden]) :is('+sel+')')];return a.length?a[Math.floor(Math.random()*a.length)]:null};
+const hit=new WeakSet();
+// 文字化け中の文字は保存してある元の文字から必ず戻す(同じ要素に重ねて当たっても、化けた文字を「元」と取り違えない)
+function repair(){document.querySelectorAll('[data-gl0]').forEach(e=>{e.textContent=e.dataset.gl0;delete e.dataset.gl0;e.classList.remove('gl-hit');hit.delete(e)})}
+function hitText(){const els=[...document.querySelectorAll('.view:not([hidden]) :is(h1,h2,h3,h4,.sub,.lead,.card p,.scn p,.sb-item span)')].filter(e=>!e.id&&!e.children.length&&e.textContent.trim().length>1&&!hit.has(e)&&e.dataset.gl0===undefined);
+ if(!els.length)return;const e=els[Math.floor(Math.random()*els.length)],o=e.textContent;hit.add(e);e.dataset.gl0=o;e.textContent=garble(o);e.classList.add('gl-hit');
+ setTimeout(()=>{if(e.dataset.gl0!==undefined){e.textContent=e.dataset.gl0;delete e.dataset.gl0}e.classList.remove('gl-hit');hit.delete(e)},110+Math.random()*140)}
+function hitBox(){const e=pick('.card,.panel,.cat,.san-card,.scn article,.msg');if(!e)return;e.classList.add('gl-box');setTimeout(()=>e.classList.remove('gl-box'),160)}
+// 色ずれ(chroma)・波打つ歪み(warp)を一瞬だけ画面全体にかける
+function burst(kind){const mn=document.querySelector('main');if(!mn)return;const c='fx-'+kind;mn.classList.add(c);let n=0;
+ const t=setInterval(()=>{if(kind==='warp'){const T=$('warpT');if(T){T.setAttribute('seed',String(1+Math.floor(Math.random()*90)));T.setAttribute('baseFrequency',(0.002+Math.random()*0.006).toFixed(4)+' '+(0.02+Math.random()*0.05).toFixed(4))}}
+  if(++n>=5){clearInterval(t);mn.classList.remove(c)}},70)}
+function tick(){repair();const s=stage();let wait=4000+Math.random()*4000;
+ if(st.fx&&!document.hidden&&s>=1){
+  if(s===1){if(Math.random()<.25)burst('chroma');wait=6000+Math.random()*6000}
+  else if(s===2){for(let i=0;i<2;i++)hitText();if(Math.random()<.45)hitBox();if(Math.random()<.5)burst('chroma');wait=1800+Math.random()*2400}
+  else{for(let i=0;i<3;i++)hitText();if(Math.random()<.8)hitBox();burst(Math.random()<.7?'warp':'chroma');wait=900+Math.random()*1500}}
+ gTimer=setTimeout(tick,wait)}
+
+function init(){mountControls($('sanPop'));
+ $('sanMeter').addEventListener('click',e=>{e.stopPropagation();pop($('sanPop').hidden)});
+ document.addEventListener('click',e=>{if(!$('sanPop').hidden&&!e.target.closest('#sanPop'))pop(false);
+  const b=e.target.closest('[data-san-act]');if(!b)return;
+  if(b.dataset.sanAct==='reset')resetSan();
+  if(b.dataset.sanAct==='intro'){pop(false);document.dispatchEvent(new CustomEvent('intro:play'))}});
+ document.addEventListener('change',e=>{if(e.target.matches&&e.target.matches('[data-san-fx]')){st.fx=!!e.target.checked;persist();apply();if(!st.fx){hideDead()}}});
+ document.addEventListener('keydown',e=>{if(e.key==='Escape'){pop(false);if(!$('dead').hidden)hideDead()}});
+ $('sanRescue').addEventListener('click',resetSan);$('deadReset').addEventListener('click',resetSan);
+ apply();tick()}
+
+return {getSan,getFx,rollLoss,sanLoss,resetSan,editSan,setSan,checkFumble,mountControls,burst,init};})();
+M['abyss']=(function(){
+// SAN値連動の隠しギミック「ABYSS」: ヒント(SAN35以下) / 1回目の突入演出 / 機密観測アーカイブ / 2回目の突入(完結編チャットイベント)
+const {getSan,getFx,resetSan,setSan,editSan,burst}=M['san-meter'];
+const $=i=>document.getElementById(i);
+const KEY='coc_abyss';
+const rnd=n=>Math.floor(Math.random()*n);
+let S={open:false,read:false,sn:0,br:false,v:0,fin:false,ends:[],sys:0,sysFin:false,hint:0,cp:[],self:false,tamper:false,bak:null};   // tamper:自分の記録の部屋でSANを書き換えた bak:書き換える前のSAN(バックアップ) / self:自分の記録の部屋に入った / hint:見せたヒントの数 / sys/sysFin: 「SYSTEM」ルートの進行   // open:アーカイブ到達 read:DEEP-000閲覧済み sn:届いたセリフ数 br:分岐に入った v:1d100の出目 fin:完結
+try{const r=JSON.parse(localStorage.getItem(KEY)||'null');if(r&&typeof r==='object')S={...S,...r}}catch(e){}
+// アカウント(今後作る)の差し込み口: localStorage の coc_account = {"name":"…"}。無いあいだは「名無し」
+// 自分の記録の名前=アカウント名=個室名、自分の記録の件番号=パスワード。件番号は今は固定(アカウントができたら人ごとに変える場所)
+const accountName=()=>{try{const a=JSON.parse(localStorage.getItem('coc_account')||'null');return(a&&a.name&&String(a.name).trim())||'名無し'}catch(e){return'名無し'}};
+const RECORD_NO=2207;   // ★仮の件番号(ユーザーが決めたら、ここだけ変える。件数・中略の件数・直前の記録は、ここから自動で決まる)
+const recordNo=()=>RECORD_NO;
+const pad4=n=>String(n).padStart(4,'0'),comma=n=>String(n).replace(/\B(?=(\d{3})+(?!\d))/g,',');
+const selfRoom=()=>[accountName(),String(recordNo())];
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const isUnlocked=()=>S.open;
+let T=[];
+const later=(f,ms)=>{T.push(setTimeout(f,ms))};
+
+// ---------- 1. SAN35以下のヒント ----------
+function hint(){const s=getSan(),on=s<=35;['hintHome','hintSan'].forEach(i=>{$(i).hidden=!on});
+ document.body.style.setProperty('--ah',(on?0.12+0.43*Math.min(1,(35-s)/35):0).toFixed(3))}   // SANが低いほど濃い
+
+// ---------- 入室判定 ----------
+// 'first'=初回(演出→アーカイブへ) / 'event'=DEEP-000を読んだ後(完結編) / 'normal'=ただの個室 / null=ABYSSではない
+// SYSTEM に入れるのは、ABYSSで1d100が51以上だったあと(観測者が「観測データに追加しました」と刻んだあと)。DEEP-000を読んだだけでは入れない
+const sysOpen=()=>!!S.fin&&(S.v||0)>=51&&!S.sysFin;
+const sysBack=()=>!!S.fin&&(S.v||0)>=51&&!!S.sysFin;   // 記録を読み終えたあとの再入場
+function abyssEntry(name,pass){const n=String(name).normalize('NFKC').trim().toUpperCase(),p=String(pass).normalize('NFKC').trim();
+ if(n==='SYSTEM'&&p==='1927'){if(sysOpen())return 'sys';if(sysBack())return S.tamper?'tamper':'sys-again';return null}   // 再入場: SANを書き換えていれば改変の検知(tamper)、そうでなければ記録をそのまま見られる   // 管理用チャンネル。出目51以上のあと(パスワードは入力しなくても自動で入る)
+ if(n==='ABYSS'&&p==='1928'){if(!S.open)return 'first';if(S.read&&!S.fin)return 'event';return 'normal'}
+ // 自分の記録の部屋: ルーム名=アカウント名(無ければ名無し) / パスワード=自分の記録の件番号。SYSTEMの記録を読み終えたあとだけ
+ if(S.sysFin&&n===accountName().normalize('NFKC').trim().toUpperCase()&&p===String(recordNo()))return 'self';
+ return null}
+// 自分の記録の部屋(今後の物語の入口。いまは入室を記録するだけ)
+function startSelf(api){if(!S.self){S.self=true;save()}}
+// 自分の記録の部屋で san-3 / san+5 / san=20 / san-1d3 を送ると、探索者シートのSANではなく「サイト側のSAN(画面荒れ)」が書き換わる。
+// 書き換えると改変として記録され(tamper)、元の値をバックアップ(bak)に控える。戻り値=結果の文字列(SANコマンドでなければ null)
+function selfSan(text){const m=String(text).normalize('NFKC').trim().match(/^san\s*([=+-])\s*(\d{1,2}d\d{1,3}|\d{1,3})$/i);if(!m)return null;
+ const op=m[1],ex=m[2],dm=ex.match(/^(\d+)d(\d+)$/i);let v;
+ if(dm){v=0;for(let i=0;i<Math.min(+dm[1],20);i++)v+=1+rnd(Math.max(1,+dm[2]))}else v=+ex;
+ const old=getSan(),want=op==='='?v:op==='+'?old+v:old-v,now=editSan(Math.max(0,want));
+ if(now!==old&&!S.tamper){S.tamper=true;S.bak=old;save()}
+ return accountName()+' SAN '+old+' → '+now+' ('+op+ex+(dm?'='+v:'')+')'}
+// SANを書き換えたあとに SYSTEM へ再入場すると: 改変の検知 → ノイズ → ブラックアウト → ビルド → バックアップのSANに戻して再起動(ホームへ)
+const TAMPER_MSG='SANの改変を検知しました。バックアップから再ビルドして再起動します';
+function finishRebuild(api){T.forEach(clearTimeout);T=[];busy=false;evOn=false;
+ if(S.bak!=null)setSan(S.bak);S.tamper=false;S.bak=null;save();
+ api.leave();location.hash='#home';
+ const o=$('abFx');o.classList.add('out');later(()=>{o.hidden=true;o.className='';$('abCode').textContent=''},600)}
+function startTamper(api){if(evOn||busy)return;evOn=true;
+ later(()=>{api.typing('SYSTEM');later(()=>{api.typing(null);api.post('SYSTEM',TAMPER_MSG,'red');
+  later(()=>runCinema('> BACKUP RESTORED\n> 再起動します...',()=>finishRebuild(api)),2200)},typeMs(TAMPER_MSG))},2500)}
+
+// ---------- 2. 1回目の突入: ノイズ → ブラックアウト → 復号コード → アーカイブへ ----------
+let busy=false;
+const NOISE=1800,HOLD=700,CODE=3300;
+const NW=360,NH=200;
+// 砂嵐(低解像度の乱数画像を描き直して拡大)。ms の間だけ、だんだん激しくなる
+function staticFor(ms,after){const cv=$('abNoise');cv.width=NW;cv.height=NH;const ctx=cv.getContext('2d');if(!ctx){after&&after();return}
+ const img=ctx.createImageData(NW,NH),d=img.data;let t=0;
+ (function frame(){const p=Math.min(1,Math.pow(t/ms,1.8)),cover=Math.min(1,.15+p*1.05);
+  for(let i=0,o=0;i<NW*NH;i++,o+=4){if(Math.random()<cover){const v=Math.round(30+Math.random()*190*(.4+.6*p));d[o]=v;d[o+1]=Math.round(v*.9);d[o+2]=Math.round(v*.92);d[o+3]=cover>=1?255:150+Math.round(90*p)}else d[o+3]=0}
+  ctx.putImageData(img,0,0);t+=60;if(t<=ms)later(frame,60);else after&&after()})()}
+const HEX='0123456789ABCDEF';
+const hx=n=>{let s='';for(let i=0;i<n;i++)s+=HEX[rnd(16)];return s};
+const WORDS=['DECRYPT','VERIFY','UNPACK','MOUNT','SEEK','READ','LINK'];
+function codeLine(i){const k=rnd(40);
+ if(k===0)return '[WARN ] checksum mismatch @0x'+hx(8)+' ... retry';
+ if(k<4)return '[ OK  ] block 0x'+hx(6)+' restored';
+ return '[ '+WORDS[rnd(WORDS.length)]+' ] 0x'+hx(8)+'  '+hx(16)+'  ... '+String(i%1000).padStart(3,'0')}
+function enterArchive(){T.forEach(clearTimeout);T=[];busy=false;const o=$('abFx');o.classList.add('out');
+ S.open=true;save();menu();location.hash='#abyss';
+ later(()=>{o.hidden=true;o.className='';$('abCode').textContent=''},600)}
+// ノイズ → ブラックアウト → ビルド風の復号コード → tail → after()。初回突入と、SAN改変後の再ビルドで共通
+let skip=null;
+function runCinema(tail,after){busy=true;skip=after;const o=$('abFx'),pre=$('abCode');o.hidden=false;o.className='n';pre.textContent='';
+ const fx=getFx();
+ const toCode=()=>{o.className='k';later(()=>{o.className='c';const buf=[];let i=0,tv=0;
+   (function step(){const k=4;for(let j=0;j<k;j++)buf.push(codeLine(i++));if(buf.length>60)buf.splice(0,buf.length-60);pre.textContent=buf.join('\n');tv+=18;
+    if(tv<CODE)later(step,18);else{pre.textContent=buf.slice(-6).join('\n')+'\n\n'+tail;later(after,900)}})()},HOLD)};
+ if(fx){[300,700,1000,1250,1500].forEach(ms=>later(()=>burst(ms%2?'warp':'chroma'),ms));staticFor(NOISE,toCode)}
+ else{later(toCode,500)}}   // 画面荒れOFFの人には、ノイズを出さず暗転から始める
+function firstEntry(){if(busy)return;runCinema('> ARCHIVE KEY ACCEPTED\n> 機密観測アーカイブへ接続します...',enterArchive)}
+// 完結編の「一瞬のノイズ」
+function noiseFlash(){if(!getFx())return;const o=$('abFx');o.hidden=false;o.className='n';burst('chroma');staticFor(600,()=>{o.hidden=true;o.className=''})}
+
+// ---------- 3. 機密観測アーカイブ ----------
+const FILES=[
+ {name:'LOG-047-A.dat',cap:'未送信セッションログ',icon:'database',
+  head:['【記録ID：LOG-047-A // 未送信チャットログ復旧データ】','日時：2026/11/24 23:41 〜 23:47'],
+  body:['23:41 [KP]：じゃあ、部屋の奥にある古い鏡を覗き込んだ探索者は、SANチェックね。1/1d6。','23:41 [探索者_K]：了解、振ります。 7dd55','23:41 [SYSTEM]：1d100 -> 99 (致命的失敗 / ファンブル)','23:42 [探索者_K]：うわ最悪、ファンブルだｗ 減少値振るね 1d6','23:42 [SYSTEM]：1d6 -> 6','23:42 [KP]：おっ、一気に6減ったから不定の狂気だね。狂気表振ろうか。','23:43 [探索者_K]：あれ？ちょっと待って、画面の右下の数字何これ。','23:43 [KP]：右下？そんなの実装してないけど。','23:44 [探索者_K]：いや、さっきから視界が砂嵐みたいにチカチカしてて、','23:45 [探索者_K]：ちょ、待って、鏡の奥に {{redact:████████████|誰かいる}}','23:45 [SYSTEM]：[ERROR] 探索者_K の正気度が 0 になりました。','23:46 [KP]：おい、通話も切れたぞ。どうした？','23:47 [探索者_K]：{{redact:████████████████|後ろを見るな}}','23:47 ...アクセスが拒否されました']},
+ {name:'DEV-MEMO-09.txt',cap:'開発者非公開メモ',icon:'file-text',
+  head:['【記録ID：DEV-MEMO-09 // 管理者ローカルメモ】','作成者：不明（接続元：127.0.0.1）'],
+  body:['このサイトを公開してからかなり経つが、妙な現象が続いている。','サーバーのデータベース容量が、誰の操作もなしに増え続けているのだ。','毎晩午前2時を過ぎると、誰も作成していないはずの個室『ABYSS』に膨大なテキストデータが書き込まれる。','中身を確認した。そこに、アクセスしてきたユーザーの「現在地」と {{redact:██████████████|減少してゆく正気度}} がリスト化されていた。','もし、このファイルを読んでいる人間がいるなら忠告しておく。','画面右下の数値が『0』になる前に、今すぐブラウザを閉じろ。','そして{{redact:████████████████████|正気を保て。失ったとしても、決して振り返るな。}}','健闘を祈る。']},
+ {name:'OBS-LIVE.log',cap:'リアルタイム観測データ',icon:'activity',
+  head:['【記録ID：OBS-LIVE // リアルタイム観測システム】','ステータス：対象と同期中'],
+  body:['新しい観測対象を確認。','領域の鍵（ABYSS）を開いたな','自ら正気を失いながら、何を求める？','結構。前置きが長いのは性に合わない。','――ようこそ、深淵へ。歓迎するよ。','私が何者か気になるようだが、それはまた先の話だ。','...どうしても知りたいと言うのならば、{{redact:████████████████████|もう一度自らの手で正気を失って戻ってこい}}','話はそこからだ']},
+ {name:'DEEP-000.exe',cap:'接続確認 / ロック付きファイル',icon:'lock',deep:true,
+  head:['【記録ID：DEEP-000 // 接続確認】'],
+  body:['――本当に、ここまで正気度を削って戻ってきたのか。','なら、君のお望み通り...とはいかない。','第二の試練だ。私を探してみろ','追記：{{redact:███████|私は待っている。鍵を開けた、あの場所に。}}','[ SYSTEM : 現実世界との同期率 99.8%... 観測を終了します ]']}];
+// {{redact:表面の黒塗り|透ける赤文字}} を、触れると赤文字が透ける黒塗りにする(インラインなので枠からはみ出さず折り返す)
+// 黒塗りに触れている間、赤文字がノイズで化けては戻る(SAN減少時の文字化けと同じ質感)。画面荒れOFFなら化けない
+const GARB='▓▒░█#@%&§¶ｱｲｳｴｵ縺繧ｼ';
+const GL=new Set();
+function glitcher(b,real){let t=null;
+ const step=()=>{if(b.isConnected===false){stop();return}b.textContent=Math.random()<.6?[...real].map(c=>Math.random()<.55?GARB[rnd(GARB.length)]:c).join(''):real;t=setTimeout(step,100+rnd(150))};
+ const stop=()=>{clearTimeout(t);t=null;b.textContent=real;GL.delete(stop)};
+ return{start:()=>{if(t||!getFx())return;GL.add(stop);step()},stop}}
+function rich(el,line){if(!line.includes('{{redact:')){el.textContent=line;return}
+ const re=/\{\{redact:([^|}]*)\|([^}]*)\}\}/g;let i=0,m;
+ while((m=re.exec(line))){if(m.index>i)el.append(line.slice(i,m.index));
+  const r=document.createElement('span');r.className='rd';r.tabIndex=0;r.setAttribute('role','button');r.setAttribute('aria-label','黒塗り(触れると見えます)');
+  const a=document.createElement('span'),b=document.createElement('span');a.className='a';a.textContent=m[1];b.className='b';b.textContent=m[2];r.append(a,b);
+  const g=glitcher(b,m[2]);
+  r.addEventListener('mouseenter',g.start);r.addEventListener('focus',g.start);
+  r.addEventListener('mouseleave',()=>{if(!r.classList.contains('on'))g.stop()});r.addEventListener('blur',()=>{if(!r.classList.contains('on'))g.stop()});
+  r.addEventListener('click',()=>{r.classList.toggle('on');r.classList.contains('on')?g.start():g.stop()});el.append(r);i=m.index+m[0].length}
+ if(i<line.length)el.append(line.slice(i))}
+const BT=[];
+// DEEP-000 は SAN20以下のときだけ現れる(21以上では、そこに無い)
+function lockState(){BT.forEach(({btn,f})=>{btn.hidden=f.deep?getSan()>20:false})}
+function openFile(f){if(f.deep&&getSan()>20)return;
+ $('abTitle').textContent=f.name;const h=$('abHead'),t=$('abText');h.textContent='';t.textContent='';
+ f.head.forEach(l=>{const p=document.createElement('p');p.textContent=l;h.append(p)});
+ f.body.forEach(l=>{const p=document.createElement('p');rich(p,l);t.append(p)});
+ $('abModal').hidden=false;$('abClose').focus();
+ if(f.deep&&!S.read){S.read=true;save();lockState()}}
+const closeFile=()=>{[...GL].forEach(f=>f());$('abModal').hidden=true};
+function buildFiles(){const box=$('abFiles');let ptr='mouse';
+ box.addEventListener('pointerdown',e=>{ptr=e.pointerType||'mouse'});
+ FILES.forEach(f=>{const b=document.createElement('button');b.type='button';b.className='ab-file';b.setAttribute('role','listitem');
+  const ic=document.createElement('i');ic.setAttribute('data-lucide',f.icon);const n=document.createElement('b');n.textContent=f.name;const c=document.createElement('small');c.textContent=f.cap;c.className='cap';b.append(ic,n,c);
+  // PC: ダブルクリックで開く / スマホ(タッチ)・キーボードのEnter: すぐ開く
+  b.addEventListener('click',e=>{if(ptr==='touch'||ptr==='pen'||e.detail===0||innerWidth<=760)openFile(f);else{box.querySelectorAll('.ab-file.sel').forEach(x=>x.classList.remove('sel'));b.classList.add('sel')}});
+  b.addEventListener('dblclick',()=>openFile(f));
+  BT.push({btn:b,f});
+  box.append(b)});lockState()}
+
+// ---------- 4. 2回目の突入: 完結編のチャットイベント ----------
+const SCRIPT=[
+ ['？？？','……来たか。'],
+ ['？？？','本当に、鍵を開けたこの場所まで戻ってくるとは思わなかったよ。'],
+ ['？？？','お前が見た「管理者ローカルメモ」に書いてあったはずだ――『毎晩午前2時を過ぎると、誰もいないはずの個室ABYSSのデータ容量が膨張し続けている』と。'],
+ ['？？？','……あれはバグなどではない。私が書き込んでいるのだ。'],
+ ['？？？','このサイトを訪れ、たかが数字の羅列（ダイス）に一喜一憂し、自ら正気度を削りながら深淵を覗き込もうとする愚かで愛おしい人間たち……。'],
+ ['観測者','私はその「狂気と選択の記録」を、この『ABYSS』の底でずっと観測し、収集し続けている存在――ただの『観測者』だ。'],
+ ['観測者','膨張し続けていたデータの正体は、お前より先にここへ辿り着き、深淵に呑まれた無数の探索者たちの「成れの果て」さ。'],
+ ['観測者','……さあ、約束通り答えは教えたぞ。次はお前の番だ。'],
+ ['観測者','お前のデータもこの『ABYSS』の新たな1ページとして刻まれるのか、それとも抗って日常へ帰るのか――最後に、お前の手で『1d100』を振ってみろ。']];
+const LOW=['……ほう、奇跡的に抗ってみせたか。','面白い。今回のところは「観測終了」として見逃してやろう。','だが忘れるな。お前が再びこのサイトでダイスを振る限り、私はいつでも画面の向こうから見ているぞ――。'];
+const HIGH=['……クク、やはりダイスは正直だな。','ようこそ、膨張し続ける『ABYSS』の新たな記録（データ）へ。お前の正気度も、今夜の午前2時に私が綺麗に整理しておこう――。'];
+const typeMs=t=>900+Math.min(1800,t.length*32),gapMs=()=>900+rnd(700);
+const RV=SCRIPT.findIndex(x=>x[0]==='観測者');   // 最初の「観測者」のセリフ。ここで既出の ？？？ も観測者に置き換わる
+let evOn=false;
+// api: {post(who,text,cls) typing(who|null) relabel(from,to) leave() nick()}  ※チャット側が用意する
+function startEvent(api){if(evOn||S.fin)return;
+ if(S.br){if(S.v<=50){resetSan();addEnd(1)}S.fin=true;save();return}   // 分岐の途中で閉じられていた場合は、結果だけ反映して終える
+ evOn=true;
+ const main=()=>{const i=S.sn;if(i>=SCRIPT.length){evOn=false;return}
+  const [who,t]=SCRIPT[i];
+  api.typing(who);later(()=>{api.typing(null);if(i===RV)api.relabel('？？？','観測者');api.post(who,t,'obs');S.sn=i+1;save();if(S.sn>=SCRIPT.length)reach('abyss-q');later(main,gapMs())},typeMs(t))};
+ later(main,S.sn?1500:3000)}   // 入室して数秒後から始まる
+// 1d100 を振ったら分岐する(出目 <=50: 抗う / >=51: 記録される)
+function onRoll(cmd,res,api){if(S.fin||S.br||S.sn<SCRIPT.length||evOn)return;
+ if(!/^1d100$/i.test(String(cmd).normalize('NFKC').replace(/\s/g,'')))return;
+ const m=/→\s*(\d+)/.exec(String(res));if(!m)return;const v=+m[1];S.br=true;S.v=v;save();evOn=true;
+ const say=(t,next)=>{api.typing('観測者');later(()=>{api.typing(null);api.post('観測者',t,'obs');next&&later(next,gapMs())},typeMs(t))};
+ const chain=(a,end)=>{const go=i=>say(a[i],i+1<a.length?()=>go(i+1):end);later(()=>go(0),1200)};
+ if(v<=50)chain(LOW,()=>later(()=>{resetSan();   // 観測者の最後の言葉のあと、SAN全回復 → END No.1 を見せて → 静かに退室
+   endCard(1,'undefined',()=>{addEnd(1);S.fin=true;save();evOn=false;api.leave()})},1500));
+ else chain(HIGH,()=>{later(()=>{noiseFlash();later(()=>{api.post('','[SYSTEM] 観測データに「'+accountName()+'」を追加しました','red');S.fin=true;save();evOn=false},350)},1000)})}
+
+// ---------- 分岐点(チェックポイント): 通った分岐には、いつでも戻れる ----------
+// 物語の分岐が増えても、全部を最初からやり直さなくていいようにする。分岐を足すときは:
+//  ① CHECKPOINTS に1つ足す(patch=その地点の進行状態 / san=戻ったときのSAN値 / rooms=チャットの部屋に最初から入れておく発言)
+//  ② その地点に着いたときに reach('id') を呼ぶ
+// 「到達した結末(ends)」「通った分岐点(cp)」「見せたヒント(hint)」は、戻っても消えない。
+const seedQ=()=>SCRIPT.map(([,t])=>({n:'観測者',t,c:'obs'}));
+// 流れ: DEEP-000を読む → ABYSS(観測者の問い) → 1d100 → 50以下=END No.1 / 51以上=記録される → SYSTEM。
+// (DEEP-000を読むかどうかは、ABYSSに行けるかどうかだけの違いなので、分岐点にはしない)
+const CHECKPOINTS=[
+ {id:'abyss-q',title:'観測者の問い',note:'1d100の出目で、結末が分かれる地点。',patch:{read:true,sn:SCRIPT.length,br:false,v:0,fin:false,sys:0,sysFin:false,tamper:false,bak:null},rooms:()=>({ABYSS:seedQ(),SYSTEM:[]}),guide:'ABYSSの個室に入ると、観測者の問いの続きから始まります。'},
+ {id:'sys-gate',title:'SYSTEMへの入口',note:'出目51以上のあと。SYSTEMに触れる前。',patch:{read:true,sn:SCRIPT.length,br:true,v:70,fin:true,sys:0,sysFin:false,tamper:false,bak:null},san:20,
+  rooms:()=>({ABYSS:[...seedQ(),...HIGH.map(t=>({n:'観測者',t,c:'obs'})),{n:'',t:'[SYSTEM] 観測データに「'+accountName()+'」を追加しました',c:'red'}],SYSTEM:[]}),guide:'SAN値を20にしました。観測データに記された、そのあとから。'}];
+function mark(id){if(!S.cp)S.cp=[];if(!S.cp.includes(id)){S.cp.push(id);save()}}
+function reach(id){mark(id);cpView()}
+function backfill(){if((S.sn||0)>=SCRIPT.length)mark('abyss-q');if(S.sys>0||S.sysFin)mark('sys-gate')}   // 以前の保存データにも、通った分岐点を付ける
+function cpView(){const box=$('abCp'),list=$('abCpList'),ids=S.cp||[],rows=CHECKPOINTS.filter(c=>ids.includes(c.id));
+ box.hidden=!rows.length;list.textContent='';
+ rows.forEach(c=>{const d=document.createElement('div');d.className='cp-row';
+  const t=document.createElement('b');t.className='cp-t';t.textContent=c.title;const n=document.createElement('small');n.className='cp-n';n.textContent=c.note;
+  const w=document.createElement('div');w.className='cp-text';w.append(t,n);
+  const b=document.createElement('button');b.type='button';b.className='ghost cp-btn';b.textContent='ここに戻る';let armed=null;
+  b.addEventListener('click',()=>{if(!armed){b.textContent='本当に戻る(もう一度押す)';armed=setTimeout(()=>{armed=null;b.textContent='ここに戻る'},4000);return}clearTimeout(armed);armed=null;jumpTo(c.id)});
+  d.append(w,b);list.append(d)})}
+function jumpTo(id){const c=CHECKPOINTS.find(x=>x.id===id);if(!c||!(S.cp||[]).includes(id))return false;
+ T.forEach(clearTimeout);T=[];evOn=false;busy=false;pullStop();pulled=false;
+ S={...S,...c.patch};save();if(c.san!=null)setSan(c.san);
+ menu();lockState();endsView();closeFile();
+ const o=$('abFx');o.hidden=true;o.className='';$('abCode').textContent='';const ec=$('abEnd');ec.hidden=true;ec.className='';
+ document.dispatchEvent(new CustomEvent('abyss:rooms',{detail:typeof c.rooms==='function'?c.rooms():c.rooms}));
+ cpView();$('abCpMsg').textContent='「'+c.title+'」に戻しました。'+c.guide;return true}
+function menu(){$('sbAbyss').hidden=!S.open;hintsView()}
+// パスワードの自動入力: 出目51以上のあと(sysOpen)、SAN20以下で、個室名に SYSTEM と入れると、パスワードが一文字ずつ(約0.5〜1秒おき)入る
+const PASS='1927';let pullT=null,pulled=false;
+const nameIsSystem=()=>String($('rname').value).normalize('NFKC').trim().toUpperCase()==='SYSTEM';
+function pullStop(){clearTimeout(pullT);pullT=null}
+function onName(){
+ const ok=nameIsSystem()&&(sysBack()||(sysOpen()&&getSan()<=20));   // 再入場のときは、SANに関係なく入る
+ if(!ok){pullStop();if(pulled){$('rpass').value='';pulled=false}return}
+ if(pullT||pulled)return;
+ pulled=true;$('rpass').value='';let i=0;
+ const step=()=>{if(!nameIsSystem()){pullStop();$('rpass').value='';pulled=false;return}
+  $('rpass').value=PASS.slice(0,++i);pullT=i<PASS.length?setTimeout(step,500+rnd(500)):null};
+ pullT=setTimeout(step,900)}
+function gateSetup(){const p=$('rpass');
+ if(typeof CSS!=='undefined'&&CSS.supports&&!CSS.supports('-webkit-text-security','disc')&&!CSS.supports('text-security','disc')){p.type='password';p.setAttribute('autocomplete','new-password')}   // 伏せ字CSSに対応しない環境だけ、通常のパスワード欄に戻す
+ $('rname').addEventListener('input',onName)}
+// 設定の「物語のヒント」: 押すたびに1つずつ増える(物語を始めた人にだけ出る)
+const HINTS=['管理者ローカルメモの、黒塗りの文をもう一度読んでみよう。','「失ったとしても、決して振り返るな」――正気を失った人間は、何かに引き寄せられる。','正気がかなり削れた状態で、ログにあった名前を、個室の名前に入力してみよう。'];
+function hintsView(){$('storyHint').hidden=!S.open;const n=Math.min(S.hint||0,HINTS.length),l=$('hintList');l.textContent='';
+ HINTS.slice(0,n).forEach(t=>{const li=document.createElement('li');li.textContent=t;l.append(li)});
+ const b=$('hintBtn');b.disabled=n>=HINTS.length;b.textContent=n>=HINTS.length?'ヒントは以上です':'物語のヒントを見る（'+n+'/'+HINTS.length+'）'}
+// ---------- 「SYSTEM」ルート ----------
+// 個室名 SYSTEM は、観測者のセリフ後のログから読み取らせる。パスワード(1927)は入力しなくていい:
+// ABYSSで1d100が51以上だったあと(sysOpen)、SANがかなり低い(20以下)ときに個室名へ SYSTEM と入れると、パスワード欄に勝手に一文字ずつゆっくり入る(正気を失った者が何かに引かれる、という比喩。見た目の演出は足さない)。
+// ヒントは、管理者ローカルメモの黒塗り「正気を保て。失ったとしても、決して振り返るな。」(文は変えない)と、設定の「物語のヒント」。
+// ※このセリフは仮。本文が決まったら差し替える
+// SYSTEM に書かれているもの: 観測者が言った「深淵に呑まれた無数の探索者たちの成れの果て」の記録。その最後に、自分(No.1928)も載っている。
+// ※記録の並び・件数・文面は仮。{name}=アカウント名(無ければ名無し) {no}=自分の件番号 {prev}=それまでの件数 {omit}=中略する件数 {last}=直前の件番号 {san}=いまのSAN値。赤文字('red')は自分の記録。エンディングは無い(今後の分岐の入口)
+const SYS=[
+ ['認証を確認。観測データベースを開きます。','sys'],
+ ['登録件数：{prev}件。古い記録から順に表示します。','sys'],
+ ['No.0001｜探索者_K｜最終位置：個室ABYSS｜正気度：0','sys'],
+ ['No.0002｜（名称不明）｜最終位置：個室ABYSS｜正気度：0','sys'],
+ ['No.0003｜（名称不明）｜最終位置：個室ABYSS｜正気度：0','sys'],
+ ['……中略（{omit}件）。すべて、同じ場所で記録が止まっています。','sys'],
+ ['No.{last}｜（名称不明）｜最終位置：個室ABYSS｜正気度：0','sys'],
+ ['No.{no}｜{name}｜現在地：個室SYSTEM｜正気度：{san}','red'],
+ ['この記録は、まだ更新されています。','sys']];
+function startSystem(api){if(evOn||S.sysFin)return;evOn=true;reach('sys-gate');
+ const go=()=>{const i=S.sys||0;
+  if(i>=SYS.length){S.sysFin=true;save();evOn=false;api.typing(null);return}   // 結末のカードも退室も無い。そのまま部屋に残る
+  const [t0,cls]=SYS[i],t=t0.replace('{prev}',comma(recordNo()-1)).replace('{omit}',comma(recordNo()-5)).replace('{last}',pad4(recordNo()-1)).replace('{no}',pad4(recordNo())).replace('{name}',accountName()).replace('{san}',String(getSan()));
+  api.typing('SYSTEM');later(()=>{api.typing(null);api.post('SYSTEM',t,cls);S.sys=i+1;save();later(go,gapMs())},typeMs(t))};
+ later(go,S.sys?1500:3000)}
+// ---------- エンディング ----------
+// 結末は番号とタイトルで記録する(END No.1 = 「undefined」)。別ルートを足すときは ENDS に追加する
+const ENDS={1:'undefined'};   // END No.2 は廃止(SYSTEMルートは、記録を見せるだけで結末は無い)
+function addEnd(n){S.ends=[...new Set([...(S.ends||[]),n])].sort((a,b)=>a-b);save();endsView()}
+function endsView(){const p=$('abEnds');const e=(S.ends||[]).filter(n=>ENDS[n]);p.hidden=!e.length;p.textContent=e.length?'到達した結末: '+e.map(n=>'END No.'+n+'  '+ENDS[n]).join(' / '):''}
+// 暗い幕の中央に「END No.n / タイトル」を静かに浮かべる(点滅なし。ゆっくり現れてゆっくり消える)
+function endCard(n,title,after){const c=$('abEnd');$('abEndNo').textContent='END No.'+n;$('abEndT').textContent=title;c.hidden=false;c.className='';void c.offsetWidth;c.className='on';
+ later(()=>{c.className='off';later(()=>{c.hidden=true;c.className='';after&&after()},1200)},4800)}
+// 設定の「物語のリセット」: 隠された物語の進行を最初に戻す(SAN値などは触らない)
+function resetStory(){T.forEach(clearTimeout);T=[];evOn=false;busy=false;
+ S={open:false,read:false,sn:0,br:false,v:0,fin:false,ends:[],sys:0,sysFin:false,hint:0,cp:[],self:false,tamper:false,bak:null};save();menu();lockState();endsView();cpView();$('abCpMsg').textContent='';
+ const o=$('abFx');o.hidden=true;o.className='';$('abCode').textContent='';const ec=$('abEnd');ec.hidden=true;ec.className='';closeFile();$('abTitle').textContent='';
+ document.dispatchEvent(new CustomEvent('abyss:reset'));if(location.hash==='#abyss')location.hash='#home'}
+function bindReset(){const b=$('storyReset'),m=$('storyMsg');let armed=null;
+ b.addEventListener('click',()=>{
+  if(!armed){b.textContent='本当にリセットする(もう一度押す)';m.textContent='';armed=setTimeout(()=>{armed=null;b.textContent='物語をリセット'},4000);return}
+  clearTimeout(armed);armed=null;b.textContent='物語をリセット';resetStory();m.textContent='物語を最初に戻しました。'})}
+function init(){S.ends=(S.ends||[]).filter(n=>ENDS[n]);   // 廃止した結末(No.2)が保存されていても消す
+ hint();menu();buildFiles();bindReset();endsView();backfill();cpView();gateSetup();$('hintBtn').addEventListener('click',()=>{if((S.hint||0)<HINTS.length){S.hint=(S.hint||0)+1;save();hintsView()}});
+ document.addEventListener('san:change',()=>{hint();lockState()});
+ $('abClose').addEventListener('click',closeFile);
+ $('abModal').addEventListener('click',e=>{if(e.target===$('abModal'))closeFile()});
+ document.addEventListener('keydown',e=>{if(e.key!=='Escape')return;if(!$('abModal').hidden)closeFile();else if(busy&&skip)skip()})}   // 演出中のEscで、演出を飛ばして次へ(初回=アーカイブ / 再ビルド=SAN復元して戻る)
+
+return {accountName,selfRoom,isUnlocked,abyssEntry,startSelf,selfSan,startTamper,firstEntry,startEvent,onRoll,jumpTo,startSystem,resetStory,init};})();
+M['sheets']=(function(){
+// 探索者シート: 作成・編集・ココフォリア連携・ダイス/チャットへの反映
+const {S,save:saveDice}=M['dice-core'];
+const KEY='coc_sheets',AB=['STR','CON','POW','DEX','APP','SIZ','INT','EDU'],$=i=>document.getElementById(i);
+const SK={
+6:{戦闘:"回避:@d|キック:25|組み付き:25|こぶし(パンチ):50|頭突き:10|投擲:25|マーシャルアーツ:1|拳銃:20|サブマシンガン:15|ショットガン:30|マシンガン:15|ライフル:25",
+探索:"応急手当:30|鍵開け:1|隠す:15|隠れる:10|聞き耳:25|忍び歩き:10|写真術:10|精神分析:1|追跡:10|登攀:40|図書館:25|目星:25",
+行動:"運転(自動車):20|機械修理:20|重機械操作:1|乗馬:5|水泳:25|製作:1|操縦:1|跳躍:25|電気修理:10|電子工学:1|ナビゲート:10|変装:1",
+交渉:"言いくるめ:5|信用:15|説得:15|値切り:5|母国語:@l",
+知識:"医学:5|オカルト:5|化学:1|クトゥルフ神話:0|芸術:5|経理:10|考古学:1|コンピューター:1|心理学:5|人類学:1|生物学:1|地質学:1|天文学:1|博物学:10|物理学:1|法律:5|薬学:1|歴史:20|他言語:1"},
+7:{戦闘:"回避:@d|近接戦闘(格闘):25|投擲:20|射撃(拳銃):20|射撃(ライフル/ショットガン):25|射撃(サブマシンガン):15|射撃(マシンガン):10",
+探索:"応急手当:30|鍵開け:1|手さばき:10|隠密:20|聞き耳:20|精神分析:1|追跡:10|登攀:20|図書館:20|目星:25",
+行動:"運転:20|機械修理:10|重機械操作:1|乗馬:5|水泳:20|跳躍:20|電気修理:10|ナビゲート:10|変装:5|サバイバル:10",
+交渉:"威圧:15|言いくるめ:5|信用:0|説得:10|魅惑:15|母国語:@l",
+知識:"医学:1|オカルト:5|化学:1|クトゥルフ神話:0|芸術/製作:5|経理:5|考古学:1|コンピューター:5|心理学:10|人類学:1|生物学:1|地質学:1|電子工学:1|天文学:1|博物学:10|物理学:1|法律:5|薬学:1|歴史:5|言語(他):1"}};
+const CATS=['戦闘','探索','行動','交渉','知識','その他'];
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const nk=s=>String(s).normalize('NFKC').replace(/\s+/g,'').replace(/\*/g,'×');
+let sheets=[],ed=null,timer=null;
+function load(){try{sheets=JSON.parse(localStorage.getItem(KEY)||'[]')}catch(e){sheets=[]}sheets.forEach(fix);if(ed){const n=sheets.find(x=>x.id===ed.id);if(n)ed=n}}
+function store(){try{localStorage.setItem(KEY,JSON.stringify(sheets))}catch(e){alert('保存できませんでした(容量不足の可能性)')}}
+function mkSkills(v){return Object.entries(SK[v]).flatMap(([cat,t])=>t.split('|').map(x=>{const [n,i]=x.split(':'),a=i[0]==='@';return{n,cat,init:a?0:+i,job:0,int:0,grow:0,other:0,tot:null,auto:a?i.slice(1):''}}))}
+function fix(s){if(s.skills.some(k=>!k.cat)){const m={};Object.entries(SK[s.ver]).forEach(([c,t])=>t.split('|').forEach(x=>m[x.split(':')[0]]=c));s.skills.forEach(k=>{if(!k.cat)k.cat=m[k.n]||'その他'})}}
+function mk(v){const ab={};AB.forEach(k=>ab[k]=0);const s={id:'s'+Date.now().toString(36)+Math.random().toString(36).slice(2,5),ver:v,basic:{name:'',job:'',age:'',sex:'',origin:'',school:'',url:''},ab,hp:{cur:0,max:0,min:0},mp:{cur:0,max:0,min:0},san:{cur:0,max:99,min:0},luck:0,skills:mkSkills(v),weapons:[],items:[],spells:[],bg:{history:'',memo:''}};return s}
+const tot=k=>k.tot!=null?k.tot:(+k.init||0)+(+k.job||0)+(+k.int||0)+(+k.grow||0)+(+k.other||0);
+function autoInit(s){const d=+s.ab.DEX||0,e=+s.ab.EDU||0;s.skills.forEach(k=>{if(k.auto==='d')k.init=s.ver===6?d*2:Math.floor(d/2);if(k.auto==='l')k.init=s.ver===6?e*5:e})}
+const r=(n,m,a)=>{let x=a||0;for(let i=0;i<n;i++)x+=1+Math.floor(Math.random()*m);return x};
+const FORM={6:{STR:'3D6',CON:'3D6',POW:'3D6',DEX:'3D6',APP:'3D6',SIZ:'2D6+6',INT:'2D6+6',EDU:'3D6+3'},7:{STR:'3D6×5',CON:'3D6×5',POW:'3D6×5',DEX:'3D6×5',APP:'3D6×5',SIZ:'(2D6+6)×5',INT:'(2D6+6)×5',EDU:'(2D6+6)×5',luck:'3D6×5'}};
+const SPEC={6:{STR:[3,6,0,1],CON:[3,6,0,1],POW:[3,6,0,1],DEX:[3,6,0,1],APP:[3,6,0,1],SIZ:[2,6,6,1],INT:[2,6,6,1],EDU:[3,6,3,1]},7:{STR:[3,6,0,5],CON:[3,6,0,5],POW:[3,6,0,5],DEX:[3,6,0,5],APP:[3,6,0,5],SIZ:[2,6,6,5],INT:[2,6,6,5],EDU:[2,6,6,5],luck:[3,6,0,5]}};
+let lastLog='';
+function bulk(s){const L=[];Object.entries(SPEC[s.ver]).forEach(([k,[n,m,add,mul]])=>{const d=[];for(let i=0;i<n;i++)d.push(1+Math.floor(Math.random()*m));const v=(d.reduce((a,b)=>a+b,0)+add)*mul;if(k==='luck')s.luck=v;else s.ab[k]=v;L.push(`${k==='luck'?'幸運':k} ${FORM[s.ver][k]} [${d.join(',')}] → ${v}`)});autoInit(s);return L.join(' / ')}
+function derive(s){const a=s.ab,six=s.ver===6,my=s.skills.find(k=>k.n==='クトゥルフ神話');
+ s.hp.max=s.hp.cur=six?Math.ceil((a.CON+a.SIZ)/2):Math.floor((a.CON+a.SIZ)/10);s.mp.max=s.mp.cur=six?a.POW:Math.floor(a.POW/5);s.san.cur=six?a.POW*5:a.POW;s.san.max=99-(my?tot(my):0);autoInit(s)}
+// ---- ダイス/チャットとの連携 ----
+function toSkills(s){const m={},six=s.ver===6;AB.forEach(k=>m[k+'×5']=six?s.ab[k]*5:s.ab[k]);s.skills.forEach(k=>{if(k.n)m[nk(k.n)]=tot(k)});if(s.ver===7)m['幸運']=s.luck;m['正気度']=s.san.cur;return m}
+function syncToDice(){load();const act=S.lib[S.active];
+ sheets.forEach(s=>{let e=S.lib.find(x=>x.sid===s.id);if(!e){e={sid:s.id,id:S.next++,url:s.basic.url,t:Date.now()};S.lib.push(e)}
+  const sig=[s.hp.cur,s.mp.cur,s.san.cur].join();e.name=s.basic.name||'名無し';e.ver=s.ver;e.url=s.basic.url;e.skills=toSkills(s);e.hpMax=s.hp.max;e.mpMax=s.mp.max;
+  if(e.sig!==sig){e.hp=+s.hp.cur;e.mp=+s.mp.cur;e.san=+s.san.cur;e.sig=sig}else e.skills['正気度']=e.san});
+ S.lib=S.lib.filter(e=>!e.sid||sheets.some(s=>s.id===e.sid));S.active=act&&S.lib.includes(act)?S.lib.indexOf(act):(S.lib.length?Math.min(S.active,S.lib.length-1):-1);saveDice()}
+function pull(){load();let ch=false;sheets.forEach(s=>{const e=S.lib.find(x=>x.sid===s.id);if(!e||e.hp==null)return;
+ if(s.hp.cur!=e.hp||s.mp.cur!=e.mp||s.san.cur!=e.san){s.hp.cur=e.hp;s.mp.cur=e.mp;s.san.cur=e.san;e.sig=[s.hp.cur,s.mp.cur,s.san.cur].join();ch=true}});if(ch){store();saveDice()}}
+// ---- ココフォリア ----
+function palette(s){const six=s.ver===6,L=[];AB.forEach(k=>L.push(`CCB<=${six?s.ab[k]*5:s.ab[k]}【${k}×5】`));if(s.ver===7)L.push(`CCB<=${s.luck}【幸運】`);L.push(`CCB<=${s.san.cur}【正気度】`);s.skills.forEach(k=>{const t=tot(k);if(t>0&&k.n)L.push(`CCB<=${t}【${k.n}】`)});return L.join('\n')}
+function toCoco(s){return JSON.stringify({kind:'character',data:{name:s.basic.name,memo:s.bg.memo,initiative:+s.ab.DEX||0,externalUrl:s.basic.url,status:[['HP',s.hp],['MP',s.mp],['SAN',s.san]].map(([l,x])=>({label:l,value:+x.cur,max:+x.max})),params:AB.map(k=>({label:k,value:String(s.ab[k])})),commands:palette(s)}})}
+function fromCoco(txt,ver){let o;try{o=JSON.parse(txt)}catch(e){return null}const d=o&&o.data?o.data:o;if(!d||typeof d!=='object')return null;
+ const cmd=String(d.commands||'').normalize('NFKC'),ps=d.params||[];const s=mk(ver===7?7:6);
+ s.basic.name=String(d.name||'');s.basic.url=String(d.externalUrl||'');s.bg.memo=String(d.memo||'');
+ ps.forEach(p=>{const k=String(p.label).normalize('NFKC').toUpperCase();if(AB.includes(k)&&!isNaN(+p.value))s.ab[k]=+p.value});
+ (d.status||[]).forEach(x=>{let l=String(x.label).normalize('NFKC').toUpperCase();if(l==='正気度'||l==='SAN値')l='SAN';const t=l==='HP'?s.hp:l==='MP'?s.mp:l==='SAN'?s.san:null;if(t){t.cur=+x.value||0;t.max=x.max!==''&&x.max!=null?+x.max:t.cur}});
+ cmd.split(/\r?\n/).forEach(l=>{const m=l.trim().match(/^CCB?<=(\d+)\s*【(.+?)】/i);if(!m)return;const n=nk(m[2]),v=+m[1];if(/×5$/.test(n)||n==='正気度')return;if(n==='幸運'){s.luck=v;return}
+  const f=s.skills.find(k=>nk(k.n)===n);if(f)f.tot=v;else s.skills.push({n:m[2],cat:'その他',init:0,job:0,int:0,grow:0,other:0,tot:v,auto:''})});
+ return s}
+// ---- 画面 ----
+const SECS=[['basic','基本情報'],['ab','能力値'],['skill','技能一覧'],['weapon','武器・戦闘'],['item','所持品'],['spell','魔導書・呪文・AF'],['bg','経歴・メモ']];
+const inp=(p,v,n,c)=>`<input data-p="${p}" ${n?'data-n type="number"':''} value="${esc(v)}"${c?` class="${c}"`:''}>`;
+const fld=(l,h)=>`<label>${l}${h}</label>`;
+function table(key,heads,cols,sel){const s=ed;return `<div class="tw"><table><thead><tr>${heads.map(h=>`<th>${h}</th>`).join('')}<th></th></tr></thead><tbody>${s[key].map((x,i)=>`<tr>${cols.map(c=>`<td>${c==='kind'?`<select data-p="${key}.${i}.kind">${['魔導書','呪文','AF','その他'].map(o=>`<option${x.kind===o?' selected':''}>${o}</option>`).join('')}</select>`:inp(`${key}.${i}.${c}`,x[c],c==='qty')}</td>`).join('')}<td><button class="ghost" data-del="${key}.${i}" aria-label="行を削除">×</button></td></tr>`).join('')}</tbody></table></div><button class="ghost" data-add="${key}">行を追加</button>`}
+function cats(){const s=ed,hd=[['技能',''],['初期','初期値'],['職業','職業技能P'],['興味','興味技能P'],['成長','成長'],['他','その他'],['合計','合計']];
+ return CATS.map(c=>{const rows=s.skills.map((k,i)=>[k,i]).filter(([k])=>k.cat===c);
+  return `<div class="cat"><h4>${c==='その他'?'その他の技能':c+'技能'}</h4><table><thead><tr>${hd.map(([l,t])=>`<th title="${t}">${l}</th>`).join('')}<th></th></tr></thead><tbody>${rows.map(([k,i])=>`<tr data-n="${esc(k.n)}" data-i="${i}"><td>${inp(`skills.${i}.n`,k.n)}</td>${['init','job','int','grow','other'].map(f=>`<td>${inp(`skills.${i}.${f}`,k[f],1)}</td>`).join('')}<td><input data-p="skills.${i}.tot" data-n type="number" value="${tot(k)}"></td><td><button class="ghost" data-del="skills.${i}" aria-label="行を削除">×</button></td></tr>`).join('')}</tbody></table><button class="ghost" data-add="skills:${c}">行を追加</button></div>`}).join('')}
+function form(){const s=ed,b=s.basic,six=s.ver===6;const bl=[['name','名前'],['job','職業'],['age','年齢'],['sex','性別'],['origin','出身'],['school','学校・学位'],['url','キャラ保管所URL']];
+ const st=(l,k)=>`<tr><th>${l}</th><td>${inp(k+'.cur',s[k].cur,1)}</td><td>${inp(k+'.max',s[k].max,1)}</td><td>${inp(k+'.min',s[k].min,1)}</td></tr>`;
+ return `<h2>${esc(b.name||'名無し')}<small class="muted"> ${s.ver}版</small></h2>
+<section id="sec-basic"><h3>基本情報</h3><div class="f">${bl.map(([k,l])=>fld(l,inp('basic.'+k,b[k])).replace('<label>','<label>')).join('')}</div></section>
+<section id="sec-ab"><h3>能力値</h3><div class="f4">${AB.map(k=>fld(k+` <small class="muted">${FORM[s.ver][k]}</small>`,inp('ab.'+k,s.ab[k],1))).join('')}${six?'':fld(`幸運 <small class="muted">${FORM[7].luck}</small>`,inp('luck',s.luck,1))}</div>
+<div class="tb2"><button class="ghost" data-act="bulk">一括振り</button><button class="ghost" data-act="derive">HP・MP・SANを初期値に</button></div>
+<p id="rolllog" class="muted small">${esc(lastLog)}</p>
+<div class="tw"><table><thead><tr><th></th><th>現在</th><th>上限</th><th>下限</th></tr></thead><tbody>${st('HP','hp')}${st('MP','mp')}${st('SAN','san')}</tbody></table></div></section>
+<section id="sec-skill"><h3>技能一覧</h3><input id="skfilter" placeholder="技能を絞り込む" aria-label="技能絞り込み"><div class="cats">${cats()}</div></section>
+<section id="sec-weapon"><h3>武器・戦闘</h3>${table('weapons',['名前','技能','ダメージ','射程','回数','装弾','備考'],['n','skill','dmg','range','hits','ammo','note'])}</section>
+<section id="sec-item"><h3>所持品</h3>${table('items',['名前','数','備考'],['n','qty','note'])}</section>
+<section id="sec-spell"><h3>魔導書・呪文・AF</h3>${table('spells',['種別','名前','備考'],['kind','n','note'])}</section>
+<section id="sec-bg"><h3>経歴・メモ</h3><label>経歴<textarea data-p="bg.history" rows="6">${esc(s.bg.history)}</textarea></label><label>メモ<textarea data-p="bg.memo" rows="4">${esc(s.bg.memo)}</textarea></label></section>`}
+const rowNew={skills:(c)=>({n:'',cat:c||'その他',init:0,job:0,int:0,grow:0,other:0,tot:null,auto:''}),weapons:()=>({n:'',skill:'',dmg:'',range:'',hits:'',ammo:'',note:''}),items:()=>({n:'',qty:1,note:''}),spells:()=>({kind:'魔導書',n:'',note:''})};
+function setP(o,p,v){const a=p.split('.');for(let i=0;i<a.length-1;i++)o=o[a[i]];o[a[a.length-1]]=v}
+function dirty(){clearTimeout(timer);timer=setTimeout(()=>{store();syncToDice()},300)}
+function renderForm(){const y=$('sheet-pane').scrollTop;$('sheet-form').innerHTML=form();$('sheet-pane').scrollTop=y;const t=$('toc');t.textContent='';SECS.forEach(([i,l])=>{const a=document.createElement('a');a.href='#sec-'+i;a.textContent=l;a.className='toca';a.addEventListener('click',e=>{e.preventDefault();document.getElementById('sec-'+i).scrollIntoView({behavior:'smooth',block:'start'});if(innerWidth<=760){$('sheet-layout').classList.remove('open');document.body.classList.remove('drawer')}});t.append(a)})}
+function list(){pull();const g=$('sgrid');g.textContent='';if(!sheets.length){g.textContent='探索者はまだいません。新規作成か、ココフォリアの駒のインポートから始めてください。'}
+ sheets.forEach(s=>{const c=document.createElement('a');c.className='card';c.href='#sheets';const h=document.createElement('h2');h.textContent=s.basic.name||'名無し';const p=document.createElement('p');p.textContent=`${s.ver}版 / ${s.basic.job||'職業未設定'} / HP ${s.hp.cur} MP ${s.mp.cur} SAN ${s.san.cur}`;c.append(h,p);c.addEventListener('click',e=>{e.preventDefault();open_(s.id)});g.append(c)})}
+function clearOut(){$('outmsg').textContent='';$('outbox').hidden=true}
+function open_(id){lastLog='';ed=sheets.find(s=>s.id===id);if(!ed)return;$('sheet-list').hidden=true;$('sheet-layout').hidden=false;clearOut();renderForm();if(window.lucide)lucide.createIcons()}
+function back(){clearOut();ed=null;$('sheet-layout').hidden=true;$('sheet-list').hidden=false;list()}
+function create(s){sheets.push(s);store();syncToDice();open_(s.id)}
+function init(){load();
+ document.addEventListener('view',e=>{clearOut();if(e.detail==='dice'||e.detail==='chat')syncToDice();if(e.detail==='sheets'){if(ed)pull(),ed=sheets.find(s=>s.id===ed.id),ed?renderForm():back();else list()}});
+ document.querySelectorAll('[data-new]').forEach(b=>b.addEventListener('click',()=>{const s=mk(+b.dataset.new);autoInit(s);create(s)}));
+ [6,7].forEach(v=>$('imp'+v).addEventListener('click',()=>{const s=fromCoco($('impta').value.trim(),v),m=$('impmsg');if(!s){m.textContent='読み取れませんでした。ココフォリアで駒をコピーした内容をそのまま貼ってください。';return}
+  const vals=Object.values(s.ab).filter(x=>x>0),big=vals.filter(x=>x>30).length>=3,small=vals.length&&vals.every(x=>x<=18);
+  if(v===6&&big&&!confirm('能力値の大半が30を超えているので、7版の駒のようです。このまま6版として取り込みますか?'))return;
+  if(v===7&&small&&!confirm('能力値が小さいので6版の駒のようです。このまま7版として取り込みますか?'))return;
+  $('impta').value='';m.textContent='';create(s)}));
+ const pane=$('sheet-pane');
+ pane.addEventListener('input',e=>{const t=e.target;if(t.id==='skfilter'){const q=t.value.trim().toUpperCase();document.querySelectorAll('.cats tbody tr').forEach(tr=>{tr.hidden=!!q&&!tr.dataset.n.toUpperCase().includes(q)});return}
+  const p=t.dataset.p;if(!p||!ed)return;let v=t.value;if(t.hasAttribute('data-n'))v=v===''?0:+v;setP(ed,p,v);
+  const m=p.match(/^skills\.(\d+)\.(init|job|int|grow|other)$/);if(m){ed.skills[+m[1]].tot=null;t.closest('tr').querySelector('[data-p$=".tot"]').value=tot(ed.skills[+m[1]])}
+  if(/^ab\.(DEX|EDU)$/.test(p)){autoInit(ed);document.querySelectorAll('.cats tbody tr').forEach(tr=>{const i=+tr.dataset.i,k=ed.skills[i];if(k&&k.auto){const el=tr.querySelector(`[data-p="skills.${i}.init"]`);el.value=k.init;if(k.tot==null)tr.querySelector('[data-p$=".tot"]').value=tot(k)}})}
+  dirty()});
+ pane.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||!ed)return;
+  if(b.dataset.act==='bulk'){lastLog=bulk(ed);dirty();renderForm()}else if(b.dataset.act==='derive'){derive(ed);dirty();renderForm()}
+  else if(b.dataset.add){const [k,c]=b.dataset.add.split(':');ed[k].push(rowNew[k](c));dirty();renderForm()}
+  else if(b.dataset.del){const [k,i]=b.dataset.del.split('.');ed[k].splice(+i,1);dirty();renderForm()}
+  else if(b.dataset.act==='list'){store();syncToDice();back()}
+  else if(b.dataset.act==='copy'){const t=toCoco(ed),o=$('outbox');o.value=t;o.hidden=false;o.select();(navigator.clipboard?navigator.clipboard.writeText(t).then(()=>{$('outmsg').textContent='コピーしました。ココフォリアで貼り付けてください。'},()=>{$('outmsg').textContent='下の文字列をコピーしてください。'}):Promise.resolve($('outmsg').textContent='下の文字列をコピーしてください。'))}
+  else if(b.dataset.act==='del'){if(confirm('「'+(ed.basic.name||'名無し')+'」を削除しますか?')){sheets=sheets.filter(s=>s!==ed);store();syncToDice();back()}}});
+ list()}
+
+return {syncToDice,init};})();
+M['dice-view']=(function(){
+const {handle,S,cur,save,statMax,statCur}=M['dice-core'];
+const {renderHelp}=M['help'];
+const {checkFumble}=M['san-meter'];
+const $=i=>document.getElementById(i);
+const AB=['STR','CON','POW','DEX','APP','SIZ','INT','EDU'];
+function add(cls,t){const d=document.createElement('div');d.className='msg '+cls;d.textContent=t;$('dlog').append(d);$('dlog').scrollTop=1e9}
+function fillPc(){const s=$('dpc');s.textContent='';s.add(new Option('指定なし',-1));S.lib.forEach((c,i)=>s.add(new Option(c.name,i)));s.value=S.active}
+function stat(){const b=$('dstat'),c=cur();b.textContent='';if(!c){b.textContent='探索者を選ぶか、「登録」で駒出力を貼ると使えます';return}
+ const mx=statMax(c);['HP','MP','SAN'].forEach(k=>{const v=statCur(c,k),s=document.createElement('span');s.textContent=k+' '+(v===undefined?'?':v)+(mx[k]===undefined?'':'/'+mx[k]);b.append(s)})}
+// 能力値の表示値(6版は値、7版は%値)
+function abil(c,k){const v=c.skills[k+'×5'];return v===undefined?undefined:(c.ver===7?v:v/5)}
+function ref(){const box=$('dref'),c=cur();box.textContent='';
+ if(!c){box.textContent='探索者を選ぶと、能力値と技能値がここに表示されます。';return}
+ const ab=document.createElement('div');ab.className='ab';
+ AB.forEach(k=>{const v=abil(c,k);if(v===undefined)return;const s=document.createElement('span'),b=document.createElement('b');b.textContent=v;s.append(k+' ',b);ab.append(s)});
+ const f=document.createElement('input');f.placeholder='技能を絞り込む';f.setAttribute('aria-label','技能を絞り込む');
+ const list=document.createElement('div');list.className='sklist';
+ const draw=()=>{list.textContent='';const q=f.value.trim().toUpperCase();
+  Object.keys(c.skills).filter(k=>!/×5$/.test(k)&&(!q||k.toUpperCase().includes(q))).forEach(k=>{const r=document.createElement('div'),a=document.createElement('span'),v=document.createElement('span');r.className='r';a.textContent=k;v.textContent=c.skills[k];r.append(a,v);list.append(r)})};
+ f.addEventListener('input',draw);draw();box.append(ab,f,list)}
+const closeMobile=()=>{if(innerWidth<=760){$('dice-layout').classList.remove('open');document.body.classList.remove('drawer')}};
+function exec(v){add('me',v);
+ if(v.toLowerCase()==='help'){$('dice-layout').classList.add('open');return}
+ const r=handle(v);checkFumble(v,r);add('bot',r===null?'コマンドが見つかりません。右の「ツール」から入力サポートとコマンド一覧を開けます。':r);stat();ref()}
+function send(){const v=$('dinp').value.trim();if(!v)return;$('dinp').value='';exec(v)}
+// 入力サポート: 型をセットしてカーソルを末尾に / 組み立てたコマンドをそのまま実行
+function use(p){const i=$('dinp');i.value=p;closeMobile();i.focus();try{i.setSelectionRange(p.length,p.length)}catch(e){}}
+function run(c){closeMobile();exec(c)}
+function init(){renderHelp($('helpDice'),{use,run});fillPc();stat();ref();
+ document.addEventListener('view',e=>{if(e.detail==='dice'){fillPc();stat();ref()}});
+ $('dpc').addEventListener('change',e=>{S.active=+e.target.value;save();stat();ref()});
+ $('dsend').addEventListener('click',send);
+ $('dinp').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}})}
+
+return {init};})();
+M['chat']=(function(){
+const {handle,S,cur,save,statMax,statCur}=M['dice-core'];
+const {renderHelp}=M['help'];
+const {checkFumble}=M['san-meter'];
+const {abyssEntry,firstEntry,startEvent,startSystem,startSelf,startTamper,selfSan,selfRoom,onRoll}=M['abyss'];
+const $=i=>document.getElementById(i);
+let key=null,nick='',roomLabel='',ak=null,sk=null;   // sk: 自分の記録の部屋のキー(SANコマンドがサイトのSANを動かす)   // ak: ABYSS 部屋のキー(完結編イベント用)
+function hash(s){let x=5381;for(const c of s)x=((x<<5)+x+c.charCodeAt(0))>>>0;return x.toString(36)}
+function msgs(){return msgsOf(key)}
+function msgsOf(k){try{return JSON.parse(localStorage.getItem('coc_chat_'+k)||'[]')}catch(e){return[]}}
+function putTo(k,m){const a=msgsOf(k);a.push(m);try{localStorage.setItem('coc_chat_'+k,JSON.stringify(a.slice(-300)))}catch(e){}if(key===k)render()}
+function put(m){putTo(key,m)}
+function myName(){const c=cur();return c?c.name:nick+'(KP)'}
+function render(){const box=$('clog');box.textContent='';msgs().forEach(m=>{const d=document.createElement('div');d.className='msg'+(m.u===nick?' me':'')+(m.c?' '+m.c:'');
+ const t=document.createElement('div');t.textContent=m.t;if(m.n){const w=document.createElement('div');w.className='who';w.textContent=m.n;d.append(w)}d.append(t);
+ if(m.r){const r=document.createElement('div');r.className='res';r.textContent=m.r;d.append(r)}box.append(d)});box.scrollTop=1e9}
+function enter(k,label){nick=($('nick').value.trim()||'名無し').slice(0,20);try{localStorage.setItem('coc_nick',nick)}catch(e){}key=k;roomLabel=label;
+ $('gate').hidden=true;$('chat-layout').hidden=false;$('roomLabel').textContent=label;render();side()}
+function side(){const sel=$('pc');sel.textContent='';const o0=new Option('キャラなし / KP',-1);sel.add(o0);S.lib.forEach((c,i)=>sel.add(new Option(c.name,i)));sel.value=S.active;vit();skills()}
+function vit(){const box=$('vitals');box.textContent='';const c=cur();if(!c){return}const mx=statMax(c);
+ const amt=document.createElement('input');amt.value='1';amt.setAttribute('aria-label','増減量(1d3も可)');amt.style.cssText='width:90px;margin:6px 10px';
+ ['HP','MP','SAN'].forEach(k=>{const row=document.createElement('div');row.className='vit';const s=document.createElement('span');const v=statCur(c,k);s.textContent=k+' '+(v===undefined?'?':v)+(mx[k]===undefined?'':'/'+mx[k]);
+  [['−','-'],['＋','+']].forEach(([l,op])=>{const b=document.createElement('button');b.className='ghost';b.textContent=l;b.addEventListener('click',()=>{const r=handle(k.toLowerCase()+op+(amt.value.trim()||'1'));put({u:nick,n:myName(),t:k+' '+op+amt.value,r:r||'変更できませんでした'});vit();skills()});row.append(b)});
+  row.prepend(s);box.append(row)});box.append(amt)}
+function skills(){const box=$('skills');box.textContent='';const c=cur();if(!c)return;const f=$('skf').value.trim().toUpperCase();
+ Object.keys(c.skills).filter(k=>!/×5$/.test(k)&&(!f||k.toUpperCase().includes(f))).forEach(k=>{const b=document.createElement('button');const a=document.createElement('span'),v=document.createElement('span');a.textContent=k;v.textContent=c.skills[k];b.append(a,v);
+  b.addEventListener('click',()=>{$('cinp').value='dd'+k;$('cinp').focus()});box.append(b)})}
+function sendText(v){const own=sk&&key===sk?selfSan(v):null;   // 自分の記録の部屋では san-3 などが、サイト側のSANを動かす
+ const r=own!==null?own:handle(v);if(own===null)checkFumble(v,r);put({u:nick,n:myName(),t:v,r:r||''});vit();skills();if(ak&&key===ak)onRoll(v,r,evApi())}
+function send(){const v=$('cinp').value.trim();if(!v)return;$('cinp').value='';sendText(v)}
+function leaveRoom(){$('chat-layout').hidden=true;$('gate').hidden=false;$('ctyp').hidden=true;key=null;ak=null;sk=null}
+// 完結編イベント用: 入室した部屋(k)に書き込む。途中で退室していても、別の部屋に混ざらない
+function evApi(){const k=key;return{
+ post:(n,t,c)=>putTo(k,{u:'\u0000abyss',n,t,c}),
+ typing:n=>{if(key!==k)return;const e=$('ctyp');e.hidden=!n;e.textContent=n?n+'が入力しています…':''},
+ relabel:(a,b)=>{const m=msgsOf(k).map(x=>x.n===a?{...x,n:b}:x);try{localStorage.setItem('coc_chat_'+k,JSON.stringify(m))}catch(e){}if(key===k)render()},
+ leave:()=>{if(key===k)leaveRoom()},
+ nick:()=>nick}}
+const closeMobile=()=>{if(innerWidth<=760){$('chat-layout').classList.remove('open');document.body.classList.remove('drawer')}};
+// 入力サポート: 型を入力欄にセット / 組み立てたコマンドをチャットへ投稿
+function use(p){const i=$('cinp');i.value=p;closeMobile();i.focus();try{i.setSelectionRange(p.length,p.length)}catch(e){}}
+function run(c){closeMobile();sendText(c)}
+// 物語の部屋(ABYSS / SYSTEM)のログの作り直し。「物語のリセット」と「分岐点に戻る」から呼ばれる
+// detail: { 部屋名: [その地点までに届いているメッセージ…] }  空配列ならログを空にする。入室中なら退室させる
+const STORY_ROOMS={ABYSS:'1928',SYSTEM:'1927'};
+function rebuildRooms(map){Object.keys(map).forEach(name=>{const k='p:'+hash(name+'\u0000'+STORY_ROOMS[name]);
+  try{localStorage.setItem('coc_chat_'+k,JSON.stringify((map[name]||[]).map(m=>({u:'\u0000abyss',...m}))))}catch(e){}
+  if(key===k)leaveRoom()});
+ const e=document.getElementById('ctyp');if(e)e.hidden=true}
+document.addEventListener('abyss:reset',()=>rebuildRooms({ABYSS:[],SYSTEM:[]}));
+document.addEventListener('abyss:rooms',e=>rebuildRooms((e&&e.detail)||{}));
+function init(){renderHelp($('helpChat'),{use,run});try{$('nick').value=localStorage.getItem('coc_nick')||''}catch(e){}
+ $('goPrivate').addEventListener('click',()=>{const n=$('rname').value.trim(),p=$('rpass').value;if(!n||!p){alert('ルーム名とパスワードを入力してください');return}
+  const ab=abyssEntry(n,p);$('rname').value='';$('rpass').value='';   // 入力欄は空に戻す(ブラウザの保存・自動入力の対象にしない)
+  if(ab==='first'){firstEntry();return}   // 初回の「ABYSS」は、演出を経て隠しページへ
+  const sysRoom=ab==='sys'||ab==='sys-again'||ab==='tamper';const [nn,pp]=sysRoom?['SYSTEM','1927']:ab==='self'?selfRoom():ab?['ABYSS','1928']:[n,p];enter('p:'+hash(nn+'\u0000'+pp),'個室: '+nn);ak=ab==='event'?key:null;sk=ab==='self'?key:null;if(ab==='event')startEvent(evApi());if(ab==='sys')startSystem(evApi());if(ab==='tamper')startTamper(evApi());if(ab==='self')startSelf(evApi())});
+ $('goOpen').addEventListener('click',()=>enter('open','オープンチャット'));
+ $('leave').addEventListener('click',leaveRoom);
+ $('pc').addEventListener('change',e=>{S.active=+e.target.value;save();vit();skills()});$('skf').addEventListener('input',skills);
+ $('csend').addEventListener('click',send);$('cinp').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}});
+ window.addEventListener('storage',e=>{if(key&&e.key==='coc_chat_'+key)render()});
+ document.addEventListener('view',e=>{if(e.detail==='chat'&&key)side()})}
+
+return {init};})();
+M['recruit']=(function(){
+// 卓募集メーカー。入力内容はリアルタイムでプレビューに反映される。
+const $=i=>document.getElementById(i);
+const VERS=[{k:'7',label:'新クトゥルフ神話TRPG（7版）'},{k:'6',label:'クトゥルフ神話TRPG（6版）'},{k:'both',label:'6版・7版どちらも可'}];
+const TAGS=['初心者歓迎','RP重視','推理・探索','戦闘あり','ロスト率低','ロスト率高','茶番あり','重厚シリアス','秘匿HOあり'];
+const FIELDS=[['rcTitle','scenario'],['rcDate','date'],['rcTime','time'],['rcReg','reg'],['rcStyle','style'],['rcSkills','skills'],['rcNote','note']];
+const F={ver:'7',scenario:'',date:'',time:'',reg:'',style:'',skills:'',tags:[],note:''};
+let pending=null,verBtns=[],tagBtns=[];
+// シナリオ一覧の「このシナリオで募集文を作る」から呼ばれる。次に募集メーカーを開いたときに自動入力される
+function setPrefill(o){pending=o}
+// 定型文の組み立て。空欄は「未定」(推奨技能は「特になし」)。雰囲気は選んだものだけ、備考は空なら行ごと省略
+function buildText(f){const t=s=>(s||'').trim()||'未定',v=VERS.find(x=>x.k===f.ver)||VERS[0];
+ const L=['【クトゥルフ神話TRPG 卓募集】','■使用版: '+v.label,'■シナリオ: '+t(f.scenario),'■日程: '+t(f.date),'■時間: '+t(f.time),'■レギュレーション: '+t(f.reg),'■セッション形式: '+t(f.style),'■推奨技能: '+((f.skills||'').trim()||'特になし')];
+ const tg=TAGS.filter(x=>f.tags.includes(x));if(tg.length)L.push('■雰囲気・傾向: '+tg.join(' / '));
+ if((f.note||'').trim())L.push('■備考: '+f.note.trim());
+ return L.join('\n')}
+function paint(){FIELDS.forEach(([id,k])=>{const e=$(id);if(e.value!==F[k])e.value=F[k]});
+ verBtns.forEach(([k,b])=>b.setAttribute('aria-checked',String(F.ver===k)));tagBtns.forEach(([k,b])=>b.setAttribute('aria-pressed',String(F.tags.includes(k))));
+ $('rcPrev').textContent=buildText(F)}
+let msgT=null;
+function say(t){const m=$('rcMsg');m.textContent=t;clearTimeout(msgT);msgT=setTimeout(()=>{m.textContent=''},3000)}
+async function copy(){const txt=buildText(F);
+ try{await navigator.clipboard.writeText(txt);say('コピーしました')}
+ catch(e){const ta=document.createElement('textarea');ta.value=txt;ta.style.cssText='position:fixed;opacity:0';document.body.append(ta);ta.select();let ok=false;try{ok=document.execCommand('copy')}catch(_){}ta.remove();say(ok?'コピーしました':'コピーできませんでした。プレビューを選択してコピーしてください')}}
+function applyPrefill(p){if(p.title!=null)F.scenario=p.title;if(p.vers)F.ver=p.vers.length>1?'both':(p.vers[0]===7?'7':'6');if(p.time!=null)F.time=p.time;if(p.skills!=null)F.skills=p.skills}
+function init(){
+ VERS.forEach(v=>{const b=document.createElement('button');b.type='button';b.className='chip';b.textContent=v.label;b.setAttribute('role','radio');b.addEventListener('click',()=>{F.ver=v.k;paint()});$('rcVerBtns').append(b);verBtns.push([v.k,b])});
+ TAGS.forEach(t=>{const b=document.createElement('button');b.type='button';b.className='chip';b.textContent=t;b.addEventListener('click',()=>{const i=F.tags.indexOf(t);i>=0?F.tags.splice(i,1):F.tags.push(t);paint()});$('rcTags').append(b);tagBtns.push([t,b])});
+ FIELDS.forEach(([id,k])=>$(id).addEventListener('input',e=>{F[k]=e.target.value;paint()}));
+ $('rcCopy').addEventListener('click',copy);
+ document.addEventListener('view',e=>{if(e.detail==='recruit'&&pending){applyPrefill(pending);pending=null;paint()}});
+ paint()}
+
+return {VERS,TAGS,setPrefill,buildText,init};})();
+M['scenarios']=(function(){
+// トップページ「遊べるシナリオ」。ここを書き換えるだけで掲載内容を差し替えられます。
+//   title  : シナリオ名            vers   : 対応版 [6] / [7] / [6,7]
+//   time   : プレイ時間の目安      players: 推奨人数           text: 紹介文
+//   skills : 推奨技能(募集メーカーに自動入力される)            url : 配布先ページ(空 or '#' のあいだは「未設定」表示)
+// ※ url・time・players・skills は未確認の仮値です。配布ページで確認して差し替えてください。
+const {setPrefill}=M['recruit'];
+const SCENARIOS=[
+ {title:'毒入りスープ',author:'泥紳士',vers:[6,7],time:'約1〜2時間',players:'1〜4人',skills:'目星・聞き耳',
+  text:'目覚めると正方形の部屋。机の上には真っ赤なスープが一つ。制限時間つきの脱出を描く短編。',url:''},
+ {title:'悪霊の家',author:'',vers:[6,7],time:'約3〜5時間',players:'2〜4人',skills:'図書館・目星・聞き耳',
+  text:'幽霊屋敷の謎を調べる、入門向けの定番シナリオ。探索と推理の基本を一通り味わえる。',url:''}];
+const $=i=>document.getElementById(i);
+const has=u=>u&&u!=='#';
+function init(){const box=$('slist');box.textContent='';
+ SCENARIOS.forEach(s=>{const a=document.createElement('article'),h=document.createElement('h3'),p=document.createElement('p'),m=document.createElement('p'),acts=document.createElement('div');
+  h.textContent=s.title;p.textContent=s.text;m.className='meta';
+  m.textContent=[s.vers.map(x=>x+'版').join('・'),s.time,s.players,s.author?'作者: '+s.author:''].filter(Boolean).join(' / ');
+  acts.className='acts';
+  const l=document.createElement(has(s.url)?'a':'span');l.className='mini'+(has(s.url)?'':' off');
+  if(has(s.url)){l.href=s.url;l.target='_blank';l.rel='noopener';l.textContent='配布先ページへ'}else{l.textContent='配布先(URL未設定)'}
+  const r=document.createElement('button');r.type='button';r.className='mini accent';r.textContent='このシナリオで募集文を作る';
+  r.addEventListener('click',()=>{setPrefill({title:s.title,vers:s.vers,time:s.time,skills:s.skills});location.hash='#recruit'});
+  acts.append(l,r);a.append(h,p,m,acts);box.append(a)})}
+
+return {SCENARIOS,init};})();
+M['san']=(function(){
+const {getSan,sanLoss,rollLoss}=M['san-meter'];
+const $=i=>document.getElementById(i);
+const now=()=>{$('sanNow').textContent=getSan()};
+function init(){document.addEventListener('san:change',now);now();
+ $('sanroll').addEventListener('click',()=>{const s=getSan(),n=rollLoss(100);$('sdie').textContent=n;
+  const r=$('sres');r.textContent='';const sp=document.createElement('span');let loss=0,msg;
+  if(s>0&&n<=5){sp.className='ok';msg='クリティカル。何も見なかったことにできた。'}
+  else if(s>0&&n<=s){sp.className='ok';msg='成功。まだ正気です。'}
+  else if(n>=96){sp.className='ng';msg='ファンブル。最悪の形で目が合った。';loss=rollLoss(10)}
+  else{sp.className='ng';msg='失敗。耳鳴りが止まらない。';loss=rollLoss(6)}
+  if(loss){const got=sanLoss(loss);msg+=got?' SAN -'+got:''}
+  sp.textContent=msg;r.append(sp);now()})}
+
+return {init};})();
+M['intro']=(function(){
+// 導入演出(英語版)
+//  起動ログ → "Press any key to continue . . ." で待機 → tree C:\ 風のコードが高速で流れる
+//  → コードは流れたまま画面が暗くなり、完全な暗闇で止まる → ビルドログが流れ、ホームが部品ごとに組み上がる
+// 初回アクセスか、設定からの再生時のみ。QUICK START でいつでも即スキップできる。
+const KEY='coc_intro';
+const LINES=['> Booting investigation terminal...','> Connection to the abyss detected...','> Investigator ID check ........ MISMATCH','> WARNING: Sanity cannot be guaranteed.','> Establishing connection. Do not close your eyes.'];
+const LOG=['> npm run build','[1/5] Resolving modules ........ done','[2/5] Compiling css/style.css ... ok','[3/5] Bundling js/bundle.js ..... ok','[4/5] Rendering components ...... ok','[5/5] Linking abyss ............. ok','Build complete. Starting site...'];
+// ビルドログの素材
+const DIRS=['src/core','src/ui','src/dice','src/chat','src/sheets','src/mythos','assets/fonts','assets/img','lib/vendor','lib/runtime'];
+const FILES=['index','dice-core','help','san-meter','sheets','chat','scenarios','recruit','necronomicon','rlyeh','miskatonic','arkham','yog-sothoth','sanity','handout','keeper','investigator','session','theme','kadath'];
+const EXT=['.js','.css','.json','.svg','.woff2','.map'];
+// 組み上げ(ビルド)演出で順番に現れる部品
+const SEL='.sb,.theme,.san-meter,main .view:not([hidden]) :is(.title,.sub,.ext,.card,.sec,.panel,.layout)';
+const STREAM=3200;   // キー入力後、暗転が始まるまでの時間(ms)。この間にゆっくり→高速へ加速する
+const FADE=2200;     // 暗くなっていく時間。この間もコードは流れ続ける
+const HOLD=700;      // 完全な暗闇で止まる時間
+const $=i=>document.getElementById(i);
+const rnd=n=>Math.floor(Math.random()*n);
+let T=[],playing=false,phase='';
+const later=(f,ms)=>{T.push(setTimeout(f,ms))};
+function mark(){try{localStorage.setItem(KEY,'1')}catch(e){}}
+// すぐに終了(QUICK START / Esc)。演出の途中でも即座にホームへ
+function finish(){T.forEach(clearTimeout);T=[];playing=false;phase='';mark();const el=$('intro');el.hidden=true;$('qs').hidden=false;el.classList.remove('tree','black','build','fadeout');
+ $('introTree').textContent='';$('introBuild').textContent='';$('introHint').hidden=true;
+ document.querySelectorAll('.bld').forEach(e=>e.classList.remove('bld','bld-in'));
+ document.documentElement.classList.remove('intro-first');document.body.classList.remove('intro-on','building')}
+// ビルドログ生成: 処理開始(START/INFO)→ 処理中(RUN/PROG/OK/WARN)の流れ。t は仮想経過時間(ms)
+function makeLog(){let i=0,n=0;const total=2048,pick=a=>a[rnd(a.length)];
+ const head=[['START','build pipeline v2.4.1 initiated'],['INFO','node v20.11.0 / win32-x64'],['INFO','loading build.config.js'],['INFO','mode = production'],['INFO','cleaning ./dist'],['OK','dist cleaned'],['INFO','resolving '+total+' modules'],['OK',total+' modules resolved'],['START','transform pass 1/3']];
+ const ts=t=>{const m=Math.floor(t/60000),s=Math.floor(t%60000/1000),ms=Math.floor(t%1000);return String(m).padStart(2,'0')+':'+String(s).padStart(2,'0')+'.'+String(ms).padStart(3,'0')};
+ const path=()=>pick(DIRS)+'/'+pick(FILES)+pick(EXT);
+ return t=>{let tag,msg;
+  if(i<head.length){[tag,msg]=head[i++]}
+  else{n++;const k=((n-1)%total)+1;
+   if(n%40===0){tag='PROG';const p=Math.floor(k/total*100);msg='['+'#'.repeat(Math.floor(p/5)).padEnd(20,'.')+'] '+p+'%  transform'}
+   else if(n%97===0){tag='WARN';msg='unstable dependency: sanity@0.'+rnd(9)}
+   else if(n%53===0){tag='OK';msg='chunk emitted: '+pick(FILES)+pick(EXT)+'  '+(rnd(900)/10+4).toFixed(1)+' kB'}
+   else{tag='RUN';msg='processing '+path()+'  ('+String(k).padStart(4,'0')+'/'+total+')'}}
+  return '['+ts(t)+'] ['+tag.padEnd(5)+'] '+msg}}
+// 最初はゆっくり(約5行/秒)、徐々に追い上げて高速(約500行/秒)になる。暗転が完了するまで止まらない
+function runTree(){phase='tree';$('qs').hidden=true;const el=$('intro'),pre=$('introTree'),g=makeLog(),buf=[];el.classList.add('tree');$('introHint').hidden=true;let tv=0,total=0,run=true;
+ (function step(){if(!run)return;const p=Math.min(1,tv/3000),delay=Math.round(190*Math.pow(1-p,2)+14),k=1+Math.floor(p*p*7);
+  for(let j=0;j<k;j++){buf.push(g(tv+Math.floor(j*delay/k)));total++}if(buf.length>70)buf.splice(0,buf.length-70);
+  pre.textContent=buf.join('\n');pre.dataset.n=String(total);tv+=delay;later(step,delay)})();
+ later(()=>{el.classList.add('black');later(()=>{run=false;later(build,HOLD)},FADE)},STREAM)}   // 暗転が完了するまで run=true のまま流れ続ける
+// ブラックアウトが晴れる: ビルドログが流れ、ページの部品が1つずつ「ビルド」されて現れる
+function build(){phase='build';const el=$('intro'),log=$('introBuild'),tg=[...document.querySelectorAll(SEL)],n=tg.length,shown=[];let k=0,li=0,fin=0;
+ tg.forEach(e=>e.classList.add('bld'));document.body.classList.add('building');el.classList.add('build');
+ const draw=()=>{const p=n?k/n:1,f=Math.round(p*24);log.textContent=shown.join('\n')+'\n['+'#'.repeat(f)+'.'.repeat(24-f)+'] '+Math.round(p*100)+'%'};
+ const done=()=>{if(++fin===2)later(()=>{el.classList.add('fadeout');later(finish,800)},800)};
+ const rev=()=>{if(k<n){tg[k++].classList.add('bld-in');draw();later(rev,170)}else done()};
+ const lg=()=>{if(li<LOG.length){shown.push(LOG[li++]);draw();later(lg,240)}else done()};
+ draw();later(rev,300);later(lg,100)}
+function ready(){phase='ready';$('introTerm').textContent+='\nPress any key to continue . . . ';$('introHint').hidden=false}
+function play(){if(playing)return;playing=true;phase='typing';const el=$('intro'),term=$('introTerm');
+ el.hidden=false;$('qs').hidden=false;el.classList.remove('tree','black','build','fadeout');document.body.classList.add('intro-on');term.textContent='';$('introTree').textContent='';$('introBuild').textContent='';$('introHint').hidden=true;el.focus();
+ let li=0;
+ function line(){if(li>=LINES.length){later(ready,450);return}
+  const s=LINES[li++];let i=0;
+  (function ch(){term.textContent+=s[i++];
+   if(i<s.length)later(ch,14+Math.random()*22);
+   else{term.textContent+='\n';later(line,380)}})()}
+ later(line,500)}
+function init(){
+ const go=()=>{if(playing&&phase==='ready')runTree()};
+ $('qs').addEventListener('click',finish);
+ $('intro').addEventListener('pointerdown',e=>{if(e.target&&e.target.closest&&e.target.closest('#qs'))return;go()});   // クリック / タップ
+ document.addEventListener('keydown',e=>{if(!playing)return;
+  if(e.key==='Escape'){finish();return}
+  if(e.target&&e.target.id==='qs')return;
+  if(['Shift','Control','Alt','Meta','CapsLock','Tab'].includes(e.key))return;
+  if(phase==='ready'){e.preventDefault();go()}});                                                                   // 何かのキー
+ document.addEventListener('intro:play',play);
+ let seen=null;try{seen=localStorage.getItem(KEY)}catch(e){}
+ if(!seen){if(matchMedia('(prefers-reduced-motion: reduce)').matches){mark();document.documentElement.classList.remove('intro-first')}else play()}}
+
+return {init};})();
+M['app']=(function(){
+const {LINKS,SITE}=M['config'];
+const {init:dice}=M['dice-view'];
+const {init:chat}=M['chat'];
+const {init:scn}=M['scenarios'];
+const {init:sheets}=M['sheets'];
+const {init:san}=M['san'];
+const {init:recruit}=M['recruit'];
+const {init:meter,mountControls}=M['san-meter'];
+const {init:intro}=M['intro'];
+const {init:abyss,isUnlocked}=M['abyss'];
+const $=i=>document.getElementById(i);
+const VIEWS=['home','dice','sheets','chat','recruit','abyss'];
+const mobile=()=>innerWidth<=760;
+
+// --- テーマ ---
+function theme(t){document.documentElement.dataset.theme=t;try{localStorage.setItem('coc_theme',t)}catch(e){}}
+let t0=null;try{t0=localStorage.getItem('coc_theme')}catch(e){}
+theme(t0||(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark'));
+$('theme').addEventListener('click',()=>theme(document.documentElement.dataset.theme==='light'?'dark':'light'));
+if(SITE.tabTitle)document.title=SITE.tabTitle;
+if(SITE.title){const t=document.querySelector('.title');if(t)t.textContent=SITE.title}
+if(SITE.subtitle){const t=document.querySelector('.sub');if(t)t.textContent=SITE.subtitle}
+document.querySelectorAll('[data-link]').forEach(a=>{a.href=LINKS[a.dataset.link]||'#'});
+
+// --- 左サイドバー(PC: 細い縦バー⇔幅広 / スマホ: ドロワー) ---
+function setSb(open){const b=document.body.classList;open?b.add('sb-open'):b.remove('sb-open');$('sbToggle').setAttribute('aria-expanded',String(!!open));$('mobMenu').setAttribute('aria-expanded',String(!!open))}
+const sbOpen=()=>document.body.classList.contains('sb-open');
+$('sbToggle').addEventListener('click',()=>setSb(!sbOpen()));
+$('mobMenu').addEventListener('click',()=>setSb(true));
+$('sbBackdrop').addEventListener('click',()=>setSb(false));
+
+// --- 設定モーダル(中身は #settingsBody に追加していく) ---
+function settings(open){$('settings').hidden=!open;if(open)$('stClose').focus()}
+$('openSettings').addEventListener('click',()=>{settings(true);if(mobile())setSb(false)});
+$('stClose').addEventListener('click',()=>settings(false));
+$('settings').addEventListener('click',e=>{if(e.target===$('settings'))settings(false)});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('settings').hidden)settings(false)});
+
+document.addEventListener('intro:play',()=>settings(false));
+
+// --- ツール内のサイドバー(目次・コマンド一覧など) ---
+document.addEventListener('click',e=>{const b=e.target.closest('[data-toggle]');if(b){document.getElementById(b.dataset.toggle).classList.toggle('open');document.body.classList.toggle('drawer',document.querySelector('.layout.open')&&innerWidth<=760)}});
+$('backdrop').addEventListener('click',()=>{document.querySelectorAll('.layout.open').forEach(l=>l.classList.remove('open'));document.body.classList.remove('drawer')});
+
+// --- ルーティング ---
+function route(){let v=location.hash.replace(/^#\/?/,'')||'home';if(!VIEWS.includes(v)||(v==='abyss'&&!isUnlocked()))v='home';
+ document.querySelectorAll('.view').forEach(s=>{s.hidden=s.dataset.view!==v});
+ document.querySelectorAll('.sb-nav a').forEach(a=>a.classList.toggle('on',a.dataset.route===v));
+ document.body.classList.remove('drawer');if(mobile())setSb(false);
+ window.scrollTo(0,0);if(window.lucide)lucide.createIcons();document.dispatchEvent(new CustomEvent('view',{detail:v}))}
+sheets();dice();chat();recruit();scn();san();abyss();addEventListener('hashchange',route);route();
+meter();mountControls($('settingsBody'));intro();
+
+return {};})();
+})();

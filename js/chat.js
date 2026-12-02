@@ -1,0 +1,61 @@
+import {handle,S,cur,save,statMax,statCur} from './dice-core.js';
+import {renderHelp} from './help.js';
+import {checkFumble} from './san-meter.js';
+import {abyssEntry,firstEntry,startEvent,startSystem,startSelf,startTamper,selfSan,selfRoom,onRoll} from './abyss.js';
+const $=i=>document.getElementById(i);
+let key=null,nick='',roomLabel='',ak=null,sk=null;   // sk: 自分の記録の部屋のキー(SANコマンドがサイトのSANを動かす)   // ak: ABYSS 部屋のキー(完結編イベント用)
+function hash(s){let x=5381;for(const c of s)x=((x<<5)+x+c.charCodeAt(0))>>>0;return x.toString(36)}
+function msgs(){return msgsOf(key)}
+function msgsOf(k){try{return JSON.parse(localStorage.getItem('coc_chat_'+k)||'[]')}catch(e){return[]}}
+function putTo(k,m){const a=msgsOf(k);a.push(m);try{localStorage.setItem('coc_chat_'+k,JSON.stringify(a.slice(-300)))}catch(e){}if(key===k)render()}
+function put(m){putTo(key,m)}
+function myName(){const c=cur();return c?c.name:nick+'(KP)'}
+function render(){const box=$('clog');box.textContent='';msgs().forEach(m=>{const d=document.createElement('div');d.className='msg'+(m.u===nick?' me':'')+(m.c?' '+m.c:'');
+ const t=document.createElement('div');t.textContent=m.t;if(m.n){const w=document.createElement('div');w.className='who';w.textContent=m.n;d.append(w)}d.append(t);
+ if(m.r){const r=document.createElement('div');r.className='res';r.textContent=m.r;d.append(r)}box.append(d)});box.scrollTop=1e9}
+function enter(k,label){nick=($('nick').value.trim()||'名無し').slice(0,20);try{localStorage.setItem('coc_nick',nick)}catch(e){}key=k;roomLabel=label;
+ $('gate').hidden=true;$('chat-layout').hidden=false;$('roomLabel').textContent=label;render();side()}
+function side(){const sel=$('pc');sel.textContent='';const o0=new Option('キャラなし / KP',-1);sel.add(o0);S.lib.forEach((c,i)=>sel.add(new Option(c.name,i)));sel.value=S.active;vit();skills()}
+function vit(){const box=$('vitals');box.textContent='';const c=cur();if(!c){return}const mx=statMax(c);
+ const amt=document.createElement('input');amt.value='1';amt.setAttribute('aria-label','増減量(1d3も可)');amt.style.cssText='width:90px;margin:6px 10px';
+ ['HP','MP','SAN'].forEach(k=>{const row=document.createElement('div');row.className='vit';const s=document.createElement('span');const v=statCur(c,k);s.textContent=k+' '+(v===undefined?'?':v)+(mx[k]===undefined?'':'/'+mx[k]);
+  [['−','-'],['＋','+']].forEach(([l,op])=>{const b=document.createElement('button');b.className='ghost';b.textContent=l;b.addEventListener('click',()=>{const r=handle(k.toLowerCase()+op+(amt.value.trim()||'1'));put({u:nick,n:myName(),t:k+' '+op+amt.value,r:r||'変更できませんでした'});vit();skills()});row.append(b)});
+  row.prepend(s);box.append(row)});box.append(amt)}
+function skills(){const box=$('skills');box.textContent='';const c=cur();if(!c)return;const f=$('skf').value.trim().toUpperCase();
+ Object.keys(c.skills).filter(k=>!/×5$/.test(k)&&(!f||k.toUpperCase().includes(f))).forEach(k=>{const b=document.createElement('button');const a=document.createElement('span'),v=document.createElement('span');a.textContent=k;v.textContent=c.skills[k];b.append(a,v);
+  b.addEventListener('click',()=>{$('cinp').value='dd'+k;$('cinp').focus()});box.append(b)})}
+function sendText(v){const own=sk&&key===sk?selfSan(v):null;   // 自分の記録の部屋では san-3 などが、サイト側のSANを動かす
+ const r=own!==null?own:handle(v);if(own===null)checkFumble(v,r);put({u:nick,n:myName(),t:v,r:r||''});vit();skills();if(ak&&key===ak)onRoll(v,r,evApi())}
+function send(){const v=$('cinp').value.trim();if(!v)return;$('cinp').value='';sendText(v)}
+function leaveRoom(){$('chat-layout').hidden=true;$('gate').hidden=false;$('ctyp').hidden=true;key=null;ak=null;sk=null}
+// 完結編イベント用: 入室した部屋(k)に書き込む。途中で退室していても、別の部屋に混ざらない
+function evApi(){const k=key;return{
+ post:(n,t,c)=>putTo(k,{u:'\u0000abyss',n,t,c}),
+ typing:n=>{if(key!==k)return;const e=$('ctyp');e.hidden=!n;e.textContent=n?n+'が入力しています…':''},
+ relabel:(a,b)=>{const m=msgsOf(k).map(x=>x.n===a?{...x,n:b}:x);try{localStorage.setItem('coc_chat_'+k,JSON.stringify(m))}catch(e){}if(key===k)render()},
+ leave:()=>{if(key===k)leaveRoom()},
+ nick:()=>nick}}
+const closeMobile=()=>{if(innerWidth<=760){$('chat-layout').classList.remove('open');document.body.classList.remove('drawer')}};
+// 入力サポート: 型を入力欄にセット / 組み立てたコマンドをチャットへ投稿
+function use(p){const i=$('cinp');i.value=p;closeMobile();i.focus();try{i.setSelectionRange(p.length,p.length)}catch(e){}}
+function run(c){closeMobile();sendText(c)}
+// 物語の部屋(ABYSS / SYSTEM)のログの作り直し。「物語のリセット」と「分岐点に戻る」から呼ばれる
+// detail: { 部屋名: [その地点までに届いているメッセージ…] }  空配列ならログを空にする。入室中なら退室させる
+const STORY_ROOMS={ABYSS:'1928',SYSTEM:'1927'};
+function rebuildRooms(map){Object.keys(map).forEach(name=>{const k='p:'+hash(name+'\u0000'+STORY_ROOMS[name]);
+  try{localStorage.setItem('coc_chat_'+k,JSON.stringify((map[name]||[]).map(m=>({u:'\u0000abyss',...m}))))}catch(e){}
+  if(key===k)leaveRoom()});
+ const e=document.getElementById('ctyp');if(e)e.hidden=true}
+document.addEventListener('abyss:reset',()=>rebuildRooms({ABYSS:[],SYSTEM:[]}));
+document.addEventListener('abyss:rooms',e=>rebuildRooms((e&&e.detail)||{}));
+export function init(){renderHelp($('helpChat'),{use,run});try{$('nick').value=localStorage.getItem('coc_nick')||''}catch(e){}
+ $('goPrivate').addEventListener('click',()=>{const n=$('rname').value.trim(),p=$('rpass').value;if(!n||!p){alert('ルーム名とパスワードを入力してください');return}
+  const ab=abyssEntry(n,p);$('rname').value='';$('rpass').value='';   // 入力欄は空に戻す(ブラウザの保存・自動入力の対象にしない)
+  if(ab==='first'){firstEntry();return}   // 初回の「ABYSS」は、演出を経て隠しページへ
+  const sysRoom=ab==='sys'||ab==='sys-again'||ab==='tamper';const [nn,pp]=sysRoom?['SYSTEM','1927']:ab==='self'?selfRoom():ab?['ABYSS','1928']:[n,p];enter('p:'+hash(nn+'\u0000'+pp),'個室: '+nn);ak=ab==='event'?key:null;sk=ab==='self'?key:null;if(ab==='event')startEvent(evApi());if(ab==='sys')startSystem(evApi());if(ab==='tamper')startTamper(evApi());if(ab==='self')startSelf(evApi())});
+ $('goOpen').addEventListener('click',()=>enter('open','オープンチャット'));
+ $('leave').addEventListener('click',leaveRoom);
+ $('pc').addEventListener('change',e=>{S.active=+e.target.value;save();vit();skills()});$('skf').addEventListener('input',skills);
+ $('csend').addEventListener('click',send);$('cinp').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}});
+ window.addEventListener('storage',e=>{if(key&&e.key==='coc_chat_'+key)render()});
+ document.addEventListener('view',e=>{if(e.detail==='chat'&&key)side()})}

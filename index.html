@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>クトゥルフ神話TRPG総合サイト（非公式）</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@500;800&family=Zen+Kaku+Gothic+New:wght@400;500&display=swap">
+<script>try{if(!localStorage.getItem('coc_intro'))document.documentElement.classList.add('intro-first')}catch(e){}</script>
+<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/fx.css">
+<script src="https://cdn.jsdelivr.net/npm/lucide@0.469.0/dist/umd/lucide.min.js"></script>
+<script src="js/bundle.js" defer></script>
+</head>
+<body>
+<div class="fog" aria-hidden="true"></div>
+<aside class="sb" id="sb" aria-label="メインメニュー">
+  <button class="sb-item sb-toggle" id="sbToggle" type="button" data-tip="メニュー" aria-label="メニューを開閉" aria-expanded="false" aria-controls="sb"><i data-lucide="menu"></i></button>
+  <nav class="sb-nav" aria-label="ページ">
+    <a class="sb-item" href="#home" data-route="home" data-tip="ホーム"><i data-lucide="house"></i><span>ホーム</span></a>
+    <a class="sb-item" href="#dice" data-route="dice" data-tip="ダイスツール"><i data-lucide="dices"></i><span>ダイスツール</span></a>
+    <a class="sb-item" href="#sheets" data-route="sheets" data-tip="キャラシ作成・管理"><i data-lucide="scroll-text"></i><span>キャラシ作成・管理</span></a>
+    <a class="sb-item" href="#chat" data-route="chat" data-tip="チャットルーム"><i data-lucide="messages-square"></i><span>チャットルーム</span></a>
+    <a class="sb-item" href="#recruit" data-route="recruit" data-tip="卓募集メーカー"><i data-lucide="megaphone"></i><span>卓募集メーカー</span></a>
+  </nav>
+  <button class="sb-item sb-set" id="openSettings" type="button" data-tip="設定"><i data-lucide="settings"></i><span>設定</span></button>
+  <a class="sb-item" id="sbAbyss" href="#abyss" data-route="abyss" data-tip="観測記録" hidden><i data-lucide="eye"></i><span>観測記録</span></a>
+</aside>
+<div class="sb-backdrop" id="sbBackdrop"></div>
+<button class="mob-menu ghost icon" id="mobMenu" type="button" aria-label="メニューを開く"><i data-lucide="menu"></i></button>
+<button id="theme" class="ghost icon theme" type="button" aria-label="ダーク/ライト切替"><i data-lucide="sun-moon"></i></button>
+<div class="backdrop" id="backdrop"></div>
+<main>
+
+<section class="view home" data-view="home">
+  <h1 class="title">COC総合サイト（非公式）</h1>
+  <p class="sub">燻る闇の、その深淵に</p>
+  <div class="abyss-hint" id="hintHome" hidden><p>闇ニ...深淵ニ...</p><p>チャット個人ルーム「ABYSS」 ／ PASS「1928」</p></div>
+  <div class="ext">
+    <a class="mini" data-link="discord" href="https://discord.gg/4HYUXEgx3" target="_blank" rel="noopener">Discord招待<i data-lucide="external-link"></i></a>
+    <a class="mini" data-link="line" href="https://lin.ee/PlMwYTl" target="_blank" rel="noopener">公式LINE友だち追加<i data-lucide="external-link"></i></a>
+  </div>
+  <div class="grid menu">
+    <a class="card" href="#dice"><i data-lucide="dices"></i><h2>ダイスツール</h2><p>6版・7版対応のダイス判定</p></a>
+    <a class="card" href="#sheets"><i data-lucide="scroll-text"></i><h2>探索者シート</h2><p>作成・管理、ココフォリア駒連携</p></a>
+    <a class="card" href="#chat"><i data-lucide="messages-square"></i><h2>セッション＆雑談チャット</h2><p>個室・オープン部屋、ダイス付き</p></a>
+    <a class="card" href="#recruit"><i data-lucide="megaphone"></i><h2>卓募集メーカー</h2><p>募集文を整えて、そのままコピー</p></a>
+  </div>
+
+  <section class="sec" id="scenarios">
+    <h2 class="sec-h">遊べるシナリオ</h2>
+    <p class="lead">配布先へのリンク付きです。</p>
+    <div class="scn" id="slist"></div>
+  </section>
+
+  <section class="sec" id="san">
+    <h2 class="sec-h">SANチェックを体験する</h2>
+    <div class="warn-box" role="note"><b>光の刺激についての注意</b>
+      <p>SAN値が減ると、画面に点滅・ノイズ・色ずれ・ゆがみなどの演出が出ます。光の刺激で発作や体調不良を起こしたことがある方、起こしやすい方は、先に画面荒れエフェクトをOFFにしてください。</p>
+      <label class="chk"><input type="checkbox" data-san-fx> 画面荒れエフェクトを使う</label></div>
+    <div class="san-card">
+      <small class="muted">1D100が現在のSAN値以下なら成功。失敗するとSANが減ります。</small>
+      <p class="sanrow">現在のSAN値 <b id="sanNow">65</b>(右下のSAN値と連動)</p>
+      <div class="row"><button class="btn" id="sanroll" type="button">ダイスを振る</button><div class="die" id="sdie" aria-live="polite">--</div></div>
+      <p id="sres" class="sres"></p>
+    </div>
+    <div class="abyss-hint" id="hintSan" hidden><p>闇ニ...深淵ニ...</p><p>チャット個人ルーム「ABYSS」 ／ PASS「1928」</p></div>
+  </section>
+</section>
+
+<section class="view" data-view="dice" hidden>
+  <div class="layout" id="dice-layout">
+    <div class="pane">
+      <div class="stat"><label class="pcsel">探索者<select id="dpc" aria-label="探索者を選ぶ"></select></label><span id="dstat" class="vit-inline"></span></div>
+      <div class="log" id="dlog" aria-live="polite"></div>
+      <div class="row"><textarea id="dinp" rows="1" placeholder="コマンドを入力" aria-label="コマンド"></textarea><button id="dsend" class="btn">実行</button></div>
+      <p class="hint">技能値の確認・入力サポート・コマンド一覧は右の「ツール」から開けます。 <button class="ghost" data-toggle="dice-layout"><i data-lucide="list"></i>ツールを開く</button></p>
+    </div>
+    <button class="tab" data-toggle="dice-layout" aria-label="ツールを開閉"><i data-lucide="chevron-left" class="ic-open"></i><i data-lucide="chevron-right" class="ic-close"></i><span>ツール</span></button>
+    <aside class="side"><div class="sh"><b>ツール</b><button class="ghost icon" data-toggle="dice-layout" aria-label="閉じる"><i data-lucide="x"></i></button></div>
+      <h3>探索者の能力値・技能値</h3><div id="dref" class="dref"></div>
+      <h3>入力サポート・コマンド一覧</h3><div id="helpDice" class="help"></div></aside>
+  </div>
+</section>
+
+<section class="view" data-view="sheets" hidden>
+  <div id="sheet-list">
+    <div class="actions"><button class="btn" data-new="6">新規作成(6版)</button><button class="btn" data-new="7">新規作成(7版)</button></div>
+    <div class="panel wide"><h3>ココフォリア駒をインポート</h3><textarea id="impta" rows="4" aria-label="駒のJSON"></textarea><div class="row" style="margin-top:8px"><button class="ghost" id="imp6">6版として取り込む</button><button class="ghost" id="imp7">7版として取り込む</button><span id="impmsg" class="muted small"></span></div></div>
+    <div class="grid" id="sgrid"></div>
+  </div>
+  <div class="layout" id="sheet-layout" hidden>
+    <div class="pane scroll" id="sheet-pane">
+      <div class="tb"><button class="ghost" data-act="list"><i data-lucide="arrow-left"></i>一覧へ</button><button class="ghost" data-act="copy">ココフォリア駒を出力</button><button class="ghost" data-toggle="sheet-layout"><i data-lucide="list"></i>目次</button><button class="ghost" data-act="del">削除</button></div>
+      <p id="outmsg" class="muted small"></p><textarea id="outbox" rows="3" readonly hidden aria-label="出力結果"></textarea>
+      <div id="sheet-form"></div>
+    </div>
+    <button class="tab" data-toggle="sheet-layout" aria-label="目次を開閉"><i data-lucide="chevron-left" class="ic-open"></i><i data-lucide="chevron-right" class="ic-close"></i><span>目次</span></button>
+    <aside class="side"><div class="sh"><b>目次</b><button class="ghost icon" data-toggle="sheet-layout" aria-label="閉じる"><i data-lucide="x"></i></button></div><nav id="toc" class="toc"></nav></aside>
+  </div>
+</section>
+
+<section class="view" data-view="chat" hidden>
+  <div id="gate" class="panel gate">
+    <h2>入室方法を選ぶ</h2>
+    <label>表示名<input id="nick" maxlength="20" autocomplete="nickname"></label>
+    <div class="two">
+      <div><h3>個室に入る・作る</h3><p class="muted">ルーム名とパスワードが同じ人だけが入れます。</p>
+        <label>ルーム名<input id="rname" name="room-label" maxlength="30" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-bwignore data-form-type="other"></label>
+        <label>パスワード<input id="rpass" class="pw" name="room-key" type="text" inputmode="text" maxlength="30" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-bwignore data-form-type="other"></label>
+        <button class="btn" id="goPrivate">個室に入る</button></div>
+      <div><h3>オープンチャット</h3><p class="muted">パスワードなし。誰でも入れる部屋です。</p><button class="btn" id="goOpen">オープンに入る</button></div>
+    </div>
+    <p class="muted small">現在は同じブラウザ内で動く簡易版です。別の端末とは共有されません。</p>
+  </div>
+  <div class="layout" id="chat-layout" hidden>
+    <div class="pane">
+      <div class="stat"><b id="roomLabel"></b><button class="ghost" id="leave">退室</button><button class="ghost" data-toggle="chat-layout"><i data-lucide="panel-right"></i>ツール</button></div>
+      <div class="log" id="clog" aria-live="polite"></div>
+      <div class="ctyp" id="ctyp" hidden></div>
+      <div class="row"><textarea id="cinp" rows="1" placeholder="発言、またはダイスコマンド" aria-label="発言"></textarea><button id="csend" class="btn">送信</button></div>
+    </div>
+    <button class="tab" data-toggle="chat-layout" aria-label="ツールを開閉"><i data-lucide="chevron-left" class="ic-open"></i><i data-lucide="chevron-right" class="ic-close"></i><span>ツール</span></button>
+    <aside class="side">
+      <div class="sh"><b>ツール</b><button class="ghost icon" data-toggle="chat-layout" aria-label="閉じる"><i data-lucide="x"></i></button></div>
+      <h3>マイ探索者</h3><select id="pc" aria-label="探索者選択"></select>
+      <div id="vitals"></div>
+      <h3>技能値</h3><input id="skf" placeholder="技能を絞り込む" aria-label="技能検索"><div id="skills" class="skills"></div>
+      <h3>コマンド一覧</h3><div id="helpChat" class="help"></div>
+      <h3>通話</h3><a class="mini" data-link="discord" href="https://discord.gg/4HYUXEgx3" target="_blank" rel="noopener">Discord通話に参加<i data-lucide="external-link"></i></a>
+    </aside>
+  </div>
+</section>
+
+<section class="view" data-view="abyss" hidden>
+  <h1 class="title ab-title">機密観測アーカイブ</h1>
+  <p class="sub ab-path">C:\ABYSS\ARCHIVE\</p>
+  <div class="ab-files" id="abFiles" role="list"></div>
+  <p class="ab-ends small" id="abEnds" hidden></p>
+  <section class="ab-cp" id="abCp" hidden><h2>分岐点</h2><p class="muted small">これまでに通った分岐点です。選ぶと、その地点に戻って、別の道をやり直せます。到達した結末の記録は消えません。</p><div class="ab-cplist" id="abCpList"></div><p class="small" id="abCpMsg" aria-live="polite"></p></section>
+  <p class="muted small ab-note">PCはダブルクリック、スマホはタップで開きます。黒塗りの部分は、触れると見えます。</p>
+</section>
+
+<section class="view" data-view="recruit" hidden>
+  <div class="rc">
+    <div class="panel wide">
+      <h2>卓募集メーカー</h2>
+      <p class="muted small">入力すると、下の募集文にそのまま反映されます。「遊べるシナリオ」の「このシナリオで募集文を作る」からも開けます。</p>
+      <fieldset><legend>使用版</legend><div class="chips" id="rcVerBtns" role="radiogroup" aria-label="使用版"></div></fieldset>
+      <div class="grid2">
+        <label>シナリオ名<input id="rcTitle" maxlength="60" autocomplete="off"></label>
+        <label>日程<input id="rcDate" maxlength="60" autocomplete="off"></label>
+        <label>時間<input id="rcTime" maxlength="60" autocomplete="off"></label>
+        <label>レギュレーション<input id="rcReg" maxlength="80" autocomplete="off"></label>
+        <label>セッション形式<input id="rcStyle" maxlength="60" autocomplete="off"></label>
+        <label>推奨技能<input id="rcSkills" maxlength="80" autocomplete="off"></label>
+      </div>
+      <fieldset><legend>雰囲気・傾向(複数選択)</legend><div class="chips" id="rcTags"></div></fieldset>
+      <label>備考・一言(任意。空欄なら募集文から行ごと省略されます)<textarea id="rcNote" rows="3" maxlength="400"></textarea></label>
+    </div>
+    <div class="panel wide">
+      <h3>募集文プレビュー</h3>
+      <pre class="prev" id="rcPrev" aria-live="polite"></pre>
+      <div class="row"><button class="btn" id="rcCopy" type="button">募集文をコピー</button><span id="rcMsg" class="muted small" role="status"></span></div>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<div class="modal" id="settings" role="dialog" aria-modal="true" aria-labelledby="stTitle" hidden>
+  <div class="mbox">
+    <h2 id="stTitle">設定</h2>
+    <div id="settingsBody"><!-- 設定項目はここに追加する -->
+      <div class="st-sec"><h3>物語</h3><p class="muted small">隠された物語の進み具合を、最初の状態に戻します。SAN値や探索者シートなど、ほかのデータは消えません。</p><div id="storyHint" hidden><button class="ghost" id="hintBtn" type="button">物語のヒントを見る</button><ol class="small" id="hintList"></ol></div>
+      <button class="ghost" id="storyReset" type="button">物語をリセット</button><p class="small" id="storyMsg" aria-live="polite"></p></div>
+      <p class="muted">今後機能を追加予定です。</p>
+    </div>
+    <button class="btn" id="stClose" type="button">閉じる</button>
+  </div>
+</div>
+
+<div id="abModal" class="ab-modal" role="dialog" aria-modal="true" aria-labelledby="abTitle" hidden>
+  <div class="ab-win">
+    <div class="ab-bar"><span id="abTitle"></span><button class="ghost icon" id="abClose" type="button" aria-label="閉じる"><i data-lucide="x"></i></button></div>
+    <div class="ab-body"><div class="ab-head" id="abHead"></div><div class="ab-text" id="abText"></div></div>
+  </div>
+</div>
+<div id="abEnd" role="status" hidden><p class="en-no" id="abEndNo"></p><p class="en-t" id="abEndT"></p></div>
+<div id="abFx" aria-hidden="true" hidden><canvas id="abNoise"></canvas><pre id="abCode"></pre></div>
+<svg class="svgdefs" aria-hidden="true" focusable="false" width="0" height="0"><defs>
+  <filter id="chroma" x="-3%" y="-3%" width="106%" height="106%" color-interpolation-filters="sRGB"><feColorMatrix in="SourceGraphic" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="r"/><feOffset in="r" dx="-6" result="ro"/><feColorMatrix in="SourceGraphic" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 1 0" result="c"/><feOffset in="c" dx="6" result="co"/><feBlend in="ro" in2="co" mode="screen"/></filter>
+  <filter id="warp" x="0" y="0" width="100%" height="100%"><feTurbulence id="warpT" type="fractalNoise" baseFrequency="0.004 0.03" numOctaves="2" seed="3" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="30" xChannelSelector="R" yChannelSelector="G"/></filter>
+</defs></svg>
+<!-- ===== SAN値メーター / 画面荒れ / 導入演出 ===== -->
+<div id="fx" aria-hidden="true"><i class="fx-noise"></i><i class="fx-scan"></i><i class="fx-vig"></i><i class="fx-red"></i><i class="fx-tear"></i></div>
+<button id="sanMeter" class="san-meter" type="button" aria-haspopup="true" aria-expanded="false" aria-label="SAN値メニューを開く"><span>SAN</span><b id="sanCur">65</b><span>/</span><span id="sanMax">65</span><span class="sm-flash" id="sanFlash" aria-hidden="true"></span></button>
+<div id="sanPop" class="san-pop" hidden></div>
+<button id="sanRescue" class="rescue" type="button" hidden>正気を取り戻す(リセット)</button>
+<div id="dead" role="alertdialog" aria-label="SAN値が0になりました。探索者は深淵に呑まれた" hidden>
+  <canvas class="dd-cv" id="deadNoise" aria-hidden="true"></canvas>
+  <div class="dd-scan"></div>
+  <div class="dd-roll"></div>
+  <div class="dd-glow"></div>
+  <div class="dd-noise"></div>
+  <div class="dd-bars" id="deadBars"></div>
+  <p class="dead-t" id="deadT" aria-hidden="true"></p>
+  <p class="dead-s">SAN 0 ─ 正気は、もうここにない</p>
+  <button class="dead-btn" id="deadReset" type="button">正気を取り戻す(リセット)</button>
+</div>
+<div id="intro" role="dialog" aria-modal="true" aria-label="Intro animation" tabindex="-1" hidden>
+  <div class="in-noise"></div><div class="in-scan"></div>
+  <div class="in-wrap"><pre id="introTerm" class="in-term"></pre><span class="in-cur" aria-hidden="true">▌</span><div class="in-hint" id="introHint" hidden>Click or tap to continue</div></div>
+  <pre id="introTree" aria-hidden="true"></pre>
+  <pre id="introBuild" aria-hidden="true"></pre>
+  <button class="qs" id="qs" type="button">[ QUICK START (Skip intro) ]</button>
+</div>
+</body>
+</html>

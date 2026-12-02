@@ -708,24 +708,74 @@ function init(){renderHelp($('helpDice'),{use,run});fillPc();stat();ref();
  $('dinp').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}})}
 
 return {init};})();
+M['net']=(function(){
+// 端末をまたぐチャットの共有(Firebase Realtime Database)。
+// js/firebase-config.js に接続設定が入っているときだけ動く。空なら何もしない(今までどおり、この端末の中だけ)。
+// 物語の部屋(ABYSS / SYSTEM / 自分の記録の部屋)は共有しない(chat.js 側で呼ばない)。
+const CFG=()=>window.COC_FIREBASE||{};
+const configured=()=>{const c=CFG();return !!(c.apiKey&&c.databaseURL)};
+const SDK='https://www.gstatic.com/firebasejs/10.12.5/';   // 公式SDK(compat版。固定バージョン)
+let app=null,loading=null;
+function loadScript(src){return new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=()=>rej(new Error('load '+src));(document.head||document.documentElement).append(s)})}
+function sdk(){if(window.firebase&&window.firebase.database)return Promise.resolve();
+ return loading||(loading=loadScript(SDK+'firebase-app-compat.js').then(()=>loadScript(SDK+'firebase-database-compat.js')))}
+async function db(){await sdk();if(!app)app=window.firebase.initializeApp(CFG());return window.firebase.database(app)}
+
+// 部屋の識別子: 「ルーム名+パスワード」のSHA-256。サーバーには名前もパスワードも送らない(同じ組み合わせの人だけが、同じ部屋にたどり着く)
+async function roomId(name,pass){const s='coc-room\u0000'+String(name).normalize('NFKC').trim()+'\u0000'+String(pass);
+ try{const c=window.crypto&&window.crypto.subtle;if(c){const b=new Uint8Array(await c.digest('SHA-256',new TextEncoder().encode(s)));return[...b].map(x=>x.toString(16).padStart(2,'0')).join('')}}catch(e){}
+ let h1=5381,h2=52711;for(const ch of s){h1=((h1<<5)+h1+ch.charCodeAt(0))>>>0;h2=((h2<<5)^h2^ch.charCodeAt(0))>>>0}
+ return 'x'+h1.toString(36)+h2.toString(36)+s.length.toString(36)}
+
+// 部屋につないで、届いたメッセージ(直近200件+これから)を onMsg に渡す。onState: 'connecting' | 'ok' | 'err'。戻り値=切断する関数
+function connect(id,onMsg,onState){let off=false,ref=null,conn=null,everOk=false;
+ const t=setTimeout(()=>{if(!everOk&&!off)onState('err')},10000);   // 10秒つながらなければ「共有できません」
+ (async()=>{try{const d=await db();if(off)return;
+  conn=d.ref('.info/connected');conn.on('value',s=>{if(s.val()){everOk=true;clearTimeout(t);onState('ok')}else if(everOk)onState('connecting')});
+  ref=d.ref('rooms/'+id).limitToLast(200);
+  const h=s=>{const v=s.val();if(v&&typeof v==='object')onMsg({...v,i:s.key})};
+  ref.on('child_added',h,()=>onState('err'));ref.on('child_changed',h)
+ }catch(e){if(!off){clearTimeout(t);onState('err')}}})();
+ return()=>{off=true;clearTimeout(t);try{ref&&ref.off('child_added');ref&&ref.off('child_changed');conn&&conn.off('value')}catch(e){}}}
+
+// 1件送る。m.i(メッセージID)をそのままキーにするので、自分の送信が戻ってきても重複しない。時刻はサーバー時刻
+function send(id,m){return db().then(d=>{const v={n:String(m.n||'').slice(0,60),t:String(m.t||'').slice(0,500),ts:window.firebase.database.ServerValue.TIMESTAMP};
+ if(m.u)v.u=String(m.u).slice(0,60);if(m.r)v.r=String(m.r).slice(0,2000);return d.ref('rooms/'+id+'/'+m.i).set(v)})}
+
+return {configured,roomId,connect,send};})();
 M['chat']=(function(){
 const {handle,S,cur,save,statMax,statCur}=M['dice-core'];
 const {renderHelp}=M['help'];
 const {checkFumble}=M['san-meter'];
+const {configured,roomId,connect,send:netSend}=M['net'];
 const {abyssEntry,firstEntry,startEvent,startSystem,startSelf,startTamper,selfSan,selfRoom,onRoll}=M['abyss'];
 const $=i=>document.getElementById(i);
 let key=null,nick='',roomLabel='',ak=null,sk=null;   // sk: 自分の記録の部屋のキー(SANコマンドがサイトのSANを動かす)   // ak: ABYSS 部屋のキー(完結編イベント用)
 function hash(s){let x=5381;for(const c of s)x=((x<<5)+x+c.charCodeAt(0))>>>0;return x.toString(36)}
+// ---- 端末をまたぐ共有(js/firebase-config.js に設定があるときだけ。物語の部屋は共有しない) ----
+let netOff=null,netKey=null,netId=null,netVer=0;
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+function setNet(st){const e=$('netState');e.textContent=st==='ok'?'リアルタイム共有中':st==='connecting'?'共有: 接続中…':st==='err'?'共有できません(この端末だけに保存されます)':'';e.dataset.st=st}
+function stopShare(){netVer++;if(netOff){netOff();netOff=null}netKey=null;netId=null;setNet('')}
+async function startShare(k,spec){stopShare();if(!configured())return;const ver=netVer;setNet('connecting');
+ let id;try{id=spec.open?'open':await roomId(spec.n,spec.p)}catch(e){if(ver===netVer)setNet('err');return}
+ if(ver!==netVer||key!==k)return;netKey=k;netId=id;
+ netOff=connect(id,m=>mergeIn(k,m),st=>{if(ver===netVer)setNet(st)})}
+// 届いたメッセージを、この端末の保存に取り込む(IDで重複を防ぎ、サーバー時刻の順に並べる)
+function mergeIn(k,m){const a=msgsOf(k),j=a.findIndex(x=>x.i===m.i);
+ if(j>=0){if(a[j].ts===m.ts)return;a[j].ts=m.ts}else a.push({u:m.u||'',n:m.n,t:m.t,r:m.r||'',i:m.i,ts:m.ts});
+ a.sort((x,y)=>(x.ts||0)-(y.ts||0));
+ try{localStorage.setItem('coc_chat_'+k,JSON.stringify(a.slice(-300)))}catch(e){}if(key===k)render()}
 function msgs(){return msgsOf(key)}
 function msgsOf(k){try{return JSON.parse(localStorage.getItem('coc_chat_'+k)||'[]')}catch(e){return[]}}
 function putTo(k,m){const a=msgsOf(k);a.push(m);try{localStorage.setItem('coc_chat_'+k,JSON.stringify(a.slice(-300)))}catch(e){}if(key===k)render()}
-function put(m){putTo(key,m)}
+function put(m){m={...m,i:uid(),ts:Date.now()};putTo(key,m);if(netId&&netKey===key)netSend(netId,m).catch(()=>setNet('err'))}   // 共有中の部屋なら、相手にも送る(物語の演出の発言は putTo で直接書くので、共有されない)
 function myName(){const c=cur();return c?c.name:nick+'(KP)'}
 function render(){const box=$('clog');box.textContent='';msgs().forEach(m=>{const d=document.createElement('div');d.className='msg'+(m.u===nick?' me':'')+(m.c?' '+m.c:'');
  const t=document.createElement('div');t.textContent=m.t;if(m.n){const w=document.createElement('div');w.className='who';w.textContent=m.n;d.append(w)}d.append(t);
  if(m.r){const r=document.createElement('div');r.className='res';r.textContent=m.r;d.append(r)}box.append(d)});box.scrollTop=1e9}
-function enter(k,label){nick=($('nick').value.trim()||'名無し').slice(0,20);try{localStorage.setItem('coc_nick',nick)}catch(e){}key=k;roomLabel=label;
- $('gate').hidden=true;$('chat-layout').hidden=false;$('roomLabel').textContent=label;render();side()}
+function enter(k,label,spec){nick=($('nick').value.trim()||'名無し').slice(0,20);try{localStorage.setItem('coc_nick',nick)}catch(e){}key=k;roomLabel=label;
+ $('gate').hidden=true;$('chat-layout').hidden=false;$('roomLabel').textContent=label;render();side();if(spec)startShare(k,spec);else stopShare()}
 function side(){const sel=$('pc');sel.textContent='';const o0=new Option('キャラなし / KP',-1);sel.add(o0);S.lib.forEach((c,i)=>sel.add(new Option(c.name,i)));sel.value=S.active;vit();skills()}
 function vit(){const box=$('vitals');box.textContent='';const c=cur();if(!c){return}const mx=statMax(c);
  const amt=document.createElement('input');amt.value='1';amt.setAttribute('aria-label','増減量(1d3も可)');amt.style.cssText='width:90px;margin:6px 10px';
@@ -738,7 +788,7 @@ function skills(){const box=$('skills');box.textContent='';const c=cur();if(!c)r
 function sendText(v){const own=sk&&key===sk?selfSan(v):null;   // 自分の記録の部屋では san-3 などが、サイト側のSANを動かす
  const r=own!==null?own:handle(v);if(own===null)checkFumble(v,r);put({u:nick,n:myName(),t:v,r:r||''});vit();skills();if(ak&&key===ak)onRoll(v,r,evApi())}
 function send(){const v=$('cinp').value.trim();if(!v)return;$('cinp').value='';sendText(v)}
-function leaveRoom(){$('chat-layout').hidden=true;$('gate').hidden=false;$('ctyp').hidden=true;key=null;ak=null;sk=null}
+function leaveRoom(){$('chat-layout').hidden=true;$('gate').hidden=false;$('ctyp').hidden=true;key=null;ak=null;sk=null;stopShare()}
 // 完結編イベント用: 入室した部屋(k)に書き込む。途中で退室していても、別の部屋に混ざらない
 function evApi(){const k=key;return{
  post:(n,t,c)=>putTo(k,{u:'\u0000abyss',n,t,c}),
@@ -763,8 +813,8 @@ function init(){renderHelp($('helpChat'),{use,run});try{$('nick').value=localSto
  $('goPrivate').addEventListener('click',()=>{const n=$('rname').value.trim(),p=$('rpass').value;if(!n||!p){alert('ルーム名とパスワードを入力してください');return}
   const ab=abyssEntry(n,p);$('rname').value='';$('rpass').value='';   // 入力欄は空に戻す(ブラウザの保存・自動入力の対象にしない)
   if(ab==='first'){firstEntry();return}   // 初回の「ABYSS」は、演出を経て隠しページへ
-  const sysRoom=ab==='sys'||ab==='sys-again'||ab==='tamper';const [nn,pp]=sysRoom?['SYSTEM','1927']:ab==='self'?selfRoom():ab?['ABYSS','1928']:[n,p];enter('p:'+hash(nn+'\u0000'+pp),'個室: '+nn);ak=ab==='event'?key:null;sk=ab==='self'?key:null;if(ab==='event')startEvent(evApi());if(ab==='sys')startSystem(evApi());if(ab==='tamper')startTamper(evApi());if(ab==='self')startSelf(evApi())});
- $('goOpen').addEventListener('click',()=>enter('open','オープンチャット'));
+  const sysRoom=ab==='sys'||ab==='sys-again'||ab==='tamper';const [nn,pp]=sysRoom?['SYSTEM','1927']:ab==='self'?selfRoom():ab?['ABYSS','1928']:[n,p];enter('p:'+hash(nn+'\u0000'+pp),'個室: '+nn,ab?null:{n:nn,p:pp});ak=ab==='event'?key:null;sk=ab==='self'?key:null;if(ab==='event')startEvent(evApi());if(ab==='sys')startSystem(evApi());if(ab==='tamper')startTamper(evApi());if(ab==='self')startSelf(evApi())});
+ $('goOpen').addEventListener('click',()=>enter('open','オープンチャット',{open:true}));
  $('leave').addEventListener('click',leaveRoom);
  $('pc').addEventListener('change',e=>{S.active=+e.target.value;save();vit();skills()});$('skf').addEventListener('input',skills);
  $('csend').addEventListener('click',send);$('cinp').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}});

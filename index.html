@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="css/style.css">
 <link rel="stylesheet" href="css/fx.css">
 <script src="https://cdn.jsdelivr.net/npm/lucide@0.469.0/dist/umd/lucide.min.js"></script>
+<script src="js/firebase-config.js"></script>
 <script src="js/bundle.js" defer></script>
 </head>
 <body>
@@ -114,7 +115,7 @@
   </div>
   <div class="layout" id="chat-layout" hidden>
     <div class="pane">
-      <div class="stat"><b id="roomLabel"></b><button class="ghost" id="leave">退室</button><button class="ghost" data-toggle="chat-layout"><i data-lucide="panel-right"></i>ツール</button></div>
+      <div class="stat"><b id="roomLabel"></b><span class="netstate" id="netState" aria-live="polite"></span><button class="ghost" id="leave">退室</button><button class="ghost" data-toggle="chat-layout"><i data-lucide="panel-right"></i>ツール</button></div>
       <div class="log" id="clog" aria-live="polite"></div>
       <div class="ctyp" id="ctyp" hidden></div>
       <div class="row"><textarea id="cinp" rows="1" placeholder="発言、またはダイスコマンド" aria-label="発言"></textarea><button id="csend" class="btn">送信</button></div>

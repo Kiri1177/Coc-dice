@@ -172,6 +172,25 @@
   <div class="mbox">
     <h2 id="stTitle">設定</h2>
     <div id="settingsBody"><!-- 設定項目はここに追加する -->
+      <div class="st-sec" id="acct" hidden><h3>アカウント</h3>
+        <p class="small" id="acctStatus" aria-live="polite"></p>
+        <div id="acctOut">
+          <div class="acct-tabs"><button class="ghost" id="acctTabIn" type="button" aria-pressed="true">ログイン</button><button class="ghost" id="acctTabUp" type="button" aria-pressed="false">新規登録</button></div>
+          <form id="acctForm" novalidate>
+            <label>メールアドレス<input id="acctMail" type="email" name="email" autocomplete="email" inputmode="email" autocapitalize="off" spellcheck="false"></label>
+            <label>パスワード<input id="acctPass" type="password" name="password" autocomplete="current-password" minlength="6"></label>
+            <label id="acctNameRow" hidden>ユーザー名(20文字まで。ほかの人と重なれません)<input id="acctName" name="nickname" maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+            <button class="btn" id="acctGo" type="submit">ログイン</button>
+          </form>
+          <div class="acct-more"><button class="ghost" id="acctGoogle" type="button">Googleでログイン</button><button class="ghost" id="acctReset" type="button">パスワードを忘れた</button></div>
+        </div>
+        <div id="acctIn" hidden>
+          <p class="small muted" id="acctEmail"></p>
+          <form id="acctRename" novalidate><label>ユーザー名<input id="acctNewName" maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false"></label><button class="ghost" id="acctRenameGo" type="submit">変更</button></form>
+          <button class="ghost" id="acctLogout" type="button">ログアウト</button>
+        </div>
+        <p class="small" id="acctMsg" role="status" aria-live="polite"></p>
+      </div>
       <div class="st-sec"><h3>物語</h3><p class="muted small">隠された物語の進み具合を、最初の状態に戻します。SAN値や探索者シートなど、ほかのデータは消えません。</p><div id="storyHint" hidden><button class="ghost" id="hintBtn" type="button">物語のヒントを見る</button><ol class="small" id="hintList"></ol></div>
       <button class="ghost" id="storyReset" type="button">物語をリセット</button><p class="small" id="storyMsg" aria-live="polite"></p></div>
       <p class="muted">今後機能を追加予定です。</p>

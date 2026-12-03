@@ -3,12 +3,15 @@
 // 物語の部屋(ABYSS / SYSTEM / 自分の記録の部屋)は共有しない(chat.js 側で呼ばない)。
 const CFG=()=>window.COC_FIREBASE||{};
 export const configured=()=>{const c=CFG();return !!(c.apiKey&&c.databaseURL)};
-const SDK='https://www.gstatic.com/firebasejs/10.12.5/';   // 公式SDK(compat版。固定バージョン)
+export const SDK='https://www.gstatic.com/firebasejs/10.12.5/';   // 公式SDK(compat版。固定バージョン)
 let app=null,loading=null;
-function loadScript(src){return new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=()=>rej(new Error('load '+src));(document.head||document.documentElement).append(s)})}
+export function loadScript(src){return new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=()=>rej(new Error('load '+src));(document.head||document.documentElement).append(s)})}
 function sdk(){if(window.firebase&&window.firebase.database)return Promise.resolve();
  return loading||(loading=loadScript(SDK+'firebase-app-compat.js').then(()=>loadScript(SDK+'firebase-database-compat.js')))}
-async function db(){await sdk();if(!app)app=window.firebase.initializeApp(CFG());return window.firebase.database(app)}
+// 共有の入口(アプリ本体とデータベース)。チャットとアカウントの両方が使う
+export async function firebaseApp(){await sdk();if(!app)app=window.firebase.initializeApp(CFG());return app}
+async function db(){const a=await firebaseApp();return window.firebase.database(a)}
+export const database=db;
 
 // 部屋の識別子: 「ルーム名+パスワード」のSHA-256。サーバーには名前もパスワードも送らない(同じ組み合わせの人だけが、同じ部屋にたどり着く)
 export async function roomId(name,pass){const s='coc-room\u0000'+String(name).normalize('NFKC').trim()+'\u0000'+String(pass);

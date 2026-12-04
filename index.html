@@ -22,6 +22,7 @@
     <a class="sb-item" href="#sheets" data-route="sheets" data-tip="キャラシ作成・管理"><i data-lucide="scroll-text"></i><span>キャラシ作成・管理</span></a>
     <a class="sb-item" href="#chat" data-route="chat" data-tip="チャットルーム"><i data-lucide="messages-square"></i><span>チャットルーム</span></a>
     <a class="sb-item" href="#recruit" data-route="recruit" data-tip="卓募集メーカー"><i data-lucide="megaphone"></i><span>卓募集メーカー</span></a>
+    <a class="sb-item" href="#mypage" data-route="mypage" data-tip="マイページ"><i data-lucide="circle-user-round"></i><span>マイページ</span></a>
   </nav>
   <button class="sb-item sb-set" id="openSettings" type="button" data-tip="設定"><i data-lucide="settings"></i><span>設定</span></button>
   <a class="sb-item" id="sbAbyss" href="#abyss" data-route="abyss" data-tip="観測記録" hidden><i data-lucide="eye"></i><span>観測記録</span></a>
@@ -45,6 +46,7 @@
     <a class="card" href="#sheets"><i data-lucide="scroll-text"></i><h2>探索者シート</h2><p>作成・管理、ココフォリア駒連携</p></a>
     <a class="card" href="#chat"><i data-lucide="messages-square"></i><h2>セッション＆雑談チャット</h2><p>個室・オープン部屋、ダイス付き</p></a>
     <a class="card" href="#recruit"><i data-lucide="megaphone"></i><h2>卓募集メーカー</h2><p>募集文を整えて、そのままコピー</p></a>
+    <a class="card" href="#mypage"><i data-lucide="circle-user-round"></i><h2>マイページ</h2><p>表示名・アイコン・自己紹介</p></a>
   </div>
 
   <section class="sec" id="scenarios">
@@ -104,6 +106,7 @@
   <div id="gate" class="panel gate">
     <h2>入室方法を選ぶ</h2>
     <label>表示名<input id="nick" maxlength="20" autocomplete="nickname"></label>
+    <p class="muted small">表示名は、<a href="#mypage">マイページ</a>でも変えられます(アイコンや自己紹介もそこで)。名前の横のカッコは、ダイスツールで選んでいる探索者です。</p>
     <div class="two">
       <div><h3>個室に入る・作る</h3><p class="muted">ルーム名とパスワードが同じ人だけが入れます。</p>
         <label>ルーム名<input id="rname" name="room-label" maxlength="30" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-bwignore data-form-type="other"></label>
@@ -139,6 +142,27 @@
   <p class="ab-ends small" id="abEnds" hidden></p>
   <section class="ab-cp" id="abCp" hidden><h2>分岐点</h2><p class="muted small">これまでに通った分岐点です。選ぶと、その地点に戻って、別の道をやり直せます。到達した結末の記録は消えません。</p><div class="ab-cplist" id="abCpList"></div><p class="small" id="abCpMsg" aria-live="polite"></p></section>
   <p class="muted small ab-note">PCはダブルクリック、スマホはタップで開きます。黒塗りの部分は、触れると見えます。</p>
+</section>
+
+<section class="view" data-view="mypage" hidden>
+  <h1 class="title mp-title">マイページ</h1>
+  <p class="sub">表示名・アイコン・自己紹介</p>
+  <div class="mp-card">
+    <span class="av av-lg" id="mpAv"><i data-lucide="user"></i></span>
+    <div class="mp-who"><b id="mpName"></b><p id="mpBioView"></p></div>
+  </div>
+  <p class="muted small" id="mpFull"></p>
+  <form class="mp-form" id="mpForm" novalidate>
+    <label>表示名(20文字まで。ほかの人と同じ名前でも構いません)<input id="mpNameIn" maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+    <fieldset><legend>アイコン</legend>
+      <div class="mp-icons" id="mpIcons" role="group" aria-label="アイコンを選ぶ"></div>
+      <div class="mp-colors" id="mpColors" role="group" aria-label="色を選ぶ"></div>
+    </fieldset>
+    <label>自己紹介(200文字まで)<textarea id="mpBio" rows="4" maxlength="200"></textarea></label>
+    <small class="muted" id="mpCount"></small>
+    <div class="mp-save"><button class="btn" id="mpSave" type="submit">保存</button><span class="small" id="mpMsg" role="status" aria-live="polite"></span></div>
+  </form>
+  <p class="muted small" id="mpAcct"></p>
 </section>
 
 <section class="view" data-view="recruit" hidden>

@@ -2,6 +2,7 @@ import {handle,S,cur,save,statMax,statCur} from './dice-core.js';
 import {renderHelp} from './help.js';
 import {checkFumble} from './san-meter.js';
 import {configured,roomId,connect,send as netSend} from './net.js';
+import {displayName,fullName,avatarSpec,parseAvatar,setProfile,myId} from './profile.js';
 import {abyssEntry,firstEntry,startEvent,startSystem,startSelf,startTamper,selfSan,selfRoom,onRoll} from './abyss.js';
 const $=i=>document.getElementById(i);
 let key=null,nick='',roomLabel='',ak=null,sk=null;   // sk: 自分の記録の部屋のキー(SANコマンドがサイトのSANを動かす)   // ak: ABYSS 部屋のキー(完結編イベント用)
@@ -17,30 +18,32 @@ async function startShare(k,spec){stopShare();if(!configured())return;const ver=
  netOff=connect(id,m=>mergeIn(k,m),st=>{if(ver===netVer)setNet(st)})}
 // 届いたメッセージを、この端末の保存に取り込む(IDで重複を防ぎ、サーバー時刻の順に並べる)
 function mergeIn(k,m){const a=msgsOf(k),j=a.findIndex(x=>x.i===m.i);
- if(j>=0){if(a[j].ts===m.ts)return;a[j].ts=m.ts}else a.push({u:m.u||'',n:m.n,t:m.t,r:m.r||'',i:m.i,ts:m.ts});
+ if(j>=0){if(a[j].ts===m.ts)return;a[j].ts=m.ts}else a.push({u:m.u||'',n:m.n,t:m.t,r:m.r||'',a:m.a||'',i:m.i,ts:m.ts});
  a.sort((x,y)=>(x.ts||0)-(y.ts||0));
  try{localStorage.setItem('coc_chat_'+k,JSON.stringify(a.slice(-300)))}catch(e){}if(key===k)render()}
 function msgs(){return msgsOf(key)}
 function msgsOf(k){try{return JSON.parse(localStorage.getItem('coc_chat_'+k)||'[]')}catch(e){return[]}}
 function putTo(k,m){const a=msgsOf(k);a.push(m);try{localStorage.setItem('coc_chat_'+k,JSON.stringify(a.slice(-300)))}catch(e){}if(key===k)render()}
-function put(m){m={...m,i:uid(),ts:Date.now()};putTo(key,m);if(netId&&netKey===key)netSend(netId,m).catch(()=>setNet('err'))}   // 共有中の部屋なら、相手にも送る(物語の演出の発言は putTo で直接書くので、共有されない)
-function myName(){const c=cur();return c?c.name:nick+'(KP)'}
-function render(){const box=$('clog');box.textContent='';msgs().forEach(m=>{const d=document.createElement('div');d.className='msg'+(m.u===nick?' me':'')+(m.c?' '+m.c:'');
- const t=document.createElement('div');t.textContent=m.t;if(m.n){const w=document.createElement('div');w.className='who';w.textContent=m.n;d.append(w)}d.append(t);
- if(m.r){const r=document.createElement('div');r.className='res';r.textContent=m.r;d.append(r)}box.append(d)});box.scrollTop=1e9}
-function enter(k,label,spec){nick=($('nick').value.trim()||'名無し').slice(0,20);try{localStorage.setItem('coc_nick',nick)}catch(e){}key=k;roomLabel=label;
+function put(m){m={...m,a:avatarSpec(),i:uid(),ts:Date.now()};putTo(key,m);if(netId&&netKey===key)netSend(netId,m).catch(()=>setNet('err'))}   // 共有中の部屋なら、相手にも送る(物語の演出の発言は putTo で直接書くので、共有されない)
+function myName(){return fullName()}   // 表示名(使っている探索者の名前。選んでいなければ KP)
+function render(){const box=$('clog');box.textContent='';msgs().forEach(m=>{const d=document.createElement('div');d.className='msg'+(m.u===myId()||m.u===nick?' me':'')+(m.c?' '+m.c:'');
+ const t=document.createElement('div');t.textContent=m.t;if(m.n){const w=document.createElement('div');w.className='who';w.textContent=m.n;
+  if(m.a){const p=parseAvatar(m.a),av=document.createElement('span'),ic=document.createElement('i');av.className='av av-sm';av.style.color=p.color;ic.setAttribute('data-lucide',p.icon);av.append(ic);w.prepend(av)}
+  d.append(w)}d.append(t);
+ if(m.r){const r=document.createElement('div');r.className='res';r.textContent=m.r;d.append(r)}box.append(d)});box.scrollTop=1e9;if(window.lucide&&window.lucide.createIcons)window.lucide.createIcons()}
+function enter(k,label,spec){nick=($('nick').value.trim()||displayName()).slice(0,20);if(nick!==displayName())setProfile({name:nick});try{localStorage.setItem('coc_nick',nick)}catch(e){}key=k;roomLabel=label;
  $('gate').hidden=true;$('chat-layout').hidden=false;$('roomLabel').textContent=label;render();side();if(spec)startShare(k,spec);else stopShare()}
 function side(){const sel=$('pc');sel.textContent='';const o0=new Option('キャラなし / KP',-1);sel.add(o0);S.lib.forEach((c,i)=>sel.add(new Option(c.name,i)));sel.value=S.active;vit();skills()}
 function vit(){const box=$('vitals');box.textContent='';const c=cur();if(!c){return}const mx=statMax(c);
  const amt=document.createElement('input');amt.value='1';amt.setAttribute('aria-label','増減量(1d3も可)');amt.style.cssText='width:90px;margin:6px 10px';
  ['HP','MP','SAN'].forEach(k=>{const row=document.createElement('div');row.className='vit';const s=document.createElement('span');const v=statCur(c,k);s.textContent=k+' '+(v===undefined?'?':v)+(mx[k]===undefined?'':'/'+mx[k]);
-  [['−','-'],['＋','+']].forEach(([l,op])=>{const b=document.createElement('button');b.className='ghost';b.textContent=l;b.addEventListener('click',()=>{const r=handle(k.toLowerCase()+op+(amt.value.trim()||'1'));put({u:nick,n:myName(),t:k+' '+op+amt.value,r:r||'変更できませんでした'});vit();skills()});row.append(b)});
+  [['−','-'],['＋','+']].forEach(([l,op])=>{const b=document.createElement('button');b.className='ghost';b.textContent=l;b.addEventListener('click',()=>{const r=handle(k.toLowerCase()+op+(amt.value.trim()||'1'));put({u:myId(),n:myName(),t:k+' '+op+amt.value,r:r||'変更できませんでした'});vit();skills()});row.append(b)});
   row.prepend(s);box.append(row)});box.append(amt)}
 function skills(){const box=$('skills');box.textContent='';const c=cur();if(!c)return;const f=$('skf').value.trim().toUpperCase();
  Object.keys(c.skills).filter(k=>!/×5$/.test(k)&&(!f||k.toUpperCase().includes(f))).forEach(k=>{const b=document.createElement('button');const a=document.createElement('span'),v=document.createElement('span');a.textContent=k;v.textContent=c.skills[k];b.append(a,v);
   b.addEventListener('click',()=>{$('cinp').value='dd'+k;$('cinp').focus()});box.append(b)})}
 function sendText(v){const own=sk&&key===sk?selfSan(v):null;   // 自分の記録の部屋では san-3 などが、サイト側のSANを動かす
- const r=own!==null?own:handle(v);if(own===null)checkFumble(v,r);put({u:nick,n:myName(),t:v,r:r||''});vit();skills();if(ak&&key===ak)onRoll(v,r,evApi())}
+ const r=own!==null?own:handle(v);if(own===null)checkFumble(v,r);put({u:myId(),n:myName(),t:v,r:r||''});vit();skills();if(ak&&key===ak)onRoll(v,r,evApi())}
 function send(){const v=$('cinp').value.trim();if(!v)return;$('cinp').value='';sendText(v)}
 function leaveRoom(){$('chat-layout').hidden=true;$('gate').hidden=false;$('ctyp').hidden=true;key=null;ak=null;sk=null;stopShare()}
 // 完結編イベント用: 入室した部屋(k)に書き込む。途中で退室していても、別の部屋に混ざらない
@@ -63,7 +66,7 @@ function rebuildRooms(map){Object.keys(map).forEach(name=>{const k='p:'+hash(nam
  const e=document.getElementById('ctyp');if(e)e.hidden=true}
 document.addEventListener('abyss:reset',()=>rebuildRooms({ABYSS:[],SYSTEM:[]}));
 document.addEventListener('abyss:rooms',e=>rebuildRooms((e&&e.detail)||{}));
-export function init(){renderHelp($('helpChat'),{use,run});try{$('nick').value=localStorage.getItem('coc_nick')||''}catch(e){}
+export function init(){renderHelp($('helpChat'),{use,run});{const dn=displayName();$('nick').value=dn==='名無し'?'':dn}document.addEventListener('profile:change',()=>{const dn=displayName();$('nick').value=dn==='名無し'?'':dn});
  $('goPrivate').addEventListener('click',()=>{const n=$('rname').value.trim(),p=$('rpass').value;if(!n||!p){alert('ルーム名とパスワードを入力してください');return}
   const ab=abyssEntry(n,p);$('rname').value='';$('rpass').value='';   // 入力欄は空に戻す(ブラウザの保存・自動入力の対象にしない)
   if(ab==='first'){firstEntry();return}   // 初回の「ABYSS」は、演出を経て隠しページへ

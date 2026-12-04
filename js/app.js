@@ -2,6 +2,7 @@ import {LINKS,SITE} from './config.js';
 import {init as dice} from './dice-view.js';
 import {init as chat} from './chat.js';
 import {init as account} from './auth.js';
+import {init as profile} from './profile.js';
 import {init as scn} from './scenarios.js';
 import {init as sheets} from './sheets.js';
 import {init as san} from './san.js';
@@ -10,7 +11,7 @@ import {init as meter,mountControls} from './san-meter.js';
 import {init as intro} from './intro.js';
 import {init as abyss,isUnlocked} from './abyss.js';
 const $=i=>document.getElementById(i);
-const VIEWS=['home','dice','sheets','chat','recruit','abyss'];
+const VIEWS=['home','dice','sheets','chat','recruit','mypage','abyss'];
 const mobile=()=>innerWidth<=760;
 
 // --- テーマ ---
@@ -49,5 +50,5 @@ function route(){let v=location.hash.replace(/^#\/?/,'')||'home';if(!VIEWS.inclu
  document.querySelectorAll('.sb-nav a').forEach(a=>a.classList.toggle('on',a.dataset.route===v));
  document.body.classList.remove('drawer');if(mobile())setSb(false);
  window.scrollTo(0,0);if(window.lucide)lucide.createIcons();document.dispatchEvent(new CustomEvent('view',{detail:v}))}
-sheets();dice();chat();recruit();scn();san();abyss();account();addEventListener('hashchange',route);route();
+sheets();dice();chat();recruit();scn();san();abyss();account();profile();addEventListener('hashchange',route);route();
 meter();mountControls($('settingsBody'));intro();

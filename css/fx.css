@@ -234,3 +234,18 @@ body.fx-off .rd .b,body.fx-off .rd:hover .b{animation:none;filter:none}
 #acct input{width:100%;box-sizing:border-box}
 .acct-more{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 6px}
 #acctMsg{min-height:1.4em;color:#e04848}#acctMsg[data-ok="1"]{color:#6fae9a}
+
+/* マイページ・アイコン */
+.av{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;border:1px solid currentColor;background:color-mix(in srgb,currentColor 12%,transparent);flex:none}
+.av svg{width:14px;height:14px}.av-lg{width:64px;height:64px}.av-lg svg{width:32px;height:32px}
+.av-sm{margin-right:6px;vertical-align:middle}
+.msg .who{display:flex;align-items:center}
+.mp-title{letter-spacing:.1em}
+.mp-card{display:flex;align-items:center;gap:16px;max-width:620px;padding:16px 18px;background:var(--surface);border:1px solid var(--line);margin:4px 0 8px}
+.mp-who{min-width:0}.mp-who b{font-size:18px;overflow-wrap:anywhere}.mp-who p{margin:4px 0 0;color:var(--muted);font-size:14px;overflow-wrap:anywhere;white-space:pre-wrap}
+.mp-form{display:grid;gap:12px;max-width:620px}.mp-form label{display:grid;gap:4px;font-size:13px;color:var(--muted)}
+.mp-form fieldset{border:1px solid var(--line);padding:10px 12px;margin:0}.mp-form legend{font-size:13px;color:var(--muted);padding:0 6px}
+.mp-icons{display:grid;grid-template-columns:repeat(auto-fill,minmax(44px,1fr));gap:6px;margin-bottom:10px}
+.mp-ic{display:flex;align-items:center;justify-content:center;height:44px;padding:0}.mp-ic[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
+.mp-colors{display:flex;gap:10px;flex-wrap:wrap}.mp-co{width:32px;height:32px;border-radius:50%;border:2px solid transparent;cursor:pointer;padding:0}.mp-co[aria-pressed=true]{border-color:var(--text);outline:2px solid var(--bg);outline-offset:-4px}
+.mp-save{display:flex;align-items:center;gap:12px}#mpMsg[data-ok="1"]{color:#6fae9a}

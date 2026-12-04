@@ -20,6 +20,9 @@
           "r": {
             ".validate": "newData.isString() && newData.val().length <= 2000"
           },
+          "a": {
+            ".validate": "newData.isString() && newData.val().length <= 40"
+          },
           "ts": {
             ".validate": "newData.val() == now"
           },
@@ -42,6 +45,24 @@
         ".write": "auth != null && auth.uid === $uid",
         "name": {
           ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 20"
+        },
+        "profile": {
+          ".validate": "newData.hasChildren(['name','icon','color','bio'])",
+          "name": {
+            ".validate": "newData.isString() && newData.val().length <= 20"
+          },
+          "icon": {
+            ".validate": "newData.isString() && newData.val().length <= 30"
+          },
+          "color": {
+            ".validate": "newData.isString() && newData.val().length <= 9"
+          },
+          "bio": {
+            ".validate": "newData.isString() && newData.val().length <= 200"
+          },
+          "$other": {
+            ".validate": false
+          }
         },
         "$other": {
           ".validate": false

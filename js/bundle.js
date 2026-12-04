@@ -291,6 +291,203 @@ function init(){mountControls($('sanPop'));
  apply();tick()}
 
 return {getSan,getFx,rollLoss,sanLoss,resetSan,editSan,setSan,checkFumble,mountControls,burst,init};})();
+M['net']=(function(){
+// 端末をまたぐチャットの共有(Firebase Realtime Database)。
+// js/firebase-config.js に接続設定が入っているときだけ動く。空なら何もしない(今までどおり、この端末の中だけ)。
+// 物語の部屋(ABYSS / SYSTEM / 自分の記録の部屋)は共有しない(chat.js 側で呼ばない)。
+const CFG=()=>window.COC_FIREBASE||{};
+const configured=()=>{const c=CFG();return !!(c.apiKey&&c.databaseURL)};
+const SDK='https://www.gstatic.com/firebasejs/10.12.5/';   // 公式SDK(compat版。固定バージョン)
+let app=null,loading=null;
+function loadScript(src){return new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=()=>rej(new Error('load '+src));(document.head||document.documentElement).append(s)})}
+function sdk(){if(window.firebase&&window.firebase.database)return Promise.resolve();
+ return loading||(loading=loadScript(SDK+'firebase-app-compat.js').then(()=>loadScript(SDK+'firebase-database-compat.js')))}
+// 共有の入口(アプリ本体とデータベース)。チャットとアカウントの両方が使う
+async function firebaseApp(){await sdk();if(!app)app=window.firebase.initializeApp(CFG());return app}
+async function db(){const a=await firebaseApp();return window.firebase.database(a)}
+const database=db;
+
+// 部屋の識別子: 「ルーム名+パスワード」のSHA-256。サーバーには名前もパスワードも送らない(同じ組み合わせの人だけが、同じ部屋にたどり着く)
+async function roomId(name,pass){const s='coc-room\u0000'+String(name).normalize('NFKC').trim()+'\u0000'+String(pass);
+ try{const c=window.crypto&&window.crypto.subtle;if(c){const b=new Uint8Array(await c.digest('SHA-256',new TextEncoder().encode(s)));return[...b].map(x=>x.toString(16).padStart(2,'0')).join('')}}catch(e){}
+ let h1=5381,h2=52711;for(const ch of s){h1=((h1<<5)+h1+ch.charCodeAt(0))>>>0;h2=((h2<<5)^h2^ch.charCodeAt(0))>>>0}
+ return 'x'+h1.toString(36)+h2.toString(36)+s.length.toString(36)}
+
+// 部屋につないで、届いたメッセージ(直近200件+これから)を onMsg に渡す。onState: 'connecting' | 'ok' | 'err'。戻り値=切断する関数
+function connect(id,onMsg,onState){let off=false,ref=null,conn=null,everOk=false;
+ const t=setTimeout(()=>{if(!everOk&&!off)onState('err')},10000);   // 10秒つながらなければ「共有できません」
+ (async()=>{try{const d=await db();if(off)return;
+  conn=d.ref('.info/connected');conn.on('value',s=>{if(s.val()){everOk=true;clearTimeout(t);onState('ok')}else if(everOk)onState('connecting')});
+  ref=d.ref('rooms/'+id).limitToLast(200);
+  const h=s=>{const v=s.val();if(v&&typeof v==='object')onMsg({...v,i:s.key})};
+  ref.on('child_added',h,()=>onState('err'));ref.on('child_changed',h)
+ }catch(e){if(!off){clearTimeout(t);onState('err')}}})();
+ return()=>{off=true;clearTimeout(t);try{ref&&ref.off('child_added');ref&&ref.off('child_changed');conn&&conn.off('value')}catch(e){}}}
+
+// 1件送る。m.i(メッセージID)をそのままキーにするので、自分の送信が戻ってきても重複しない。時刻はサーバー時刻
+function send(id,m){return db().then(d=>{const v={n:String(m.n||'').slice(0,60),t:String(m.t||'').slice(0,500),ts:window.firebase.database.ServerValue.TIMESTAMP};
+ if(m.u)v.u=String(m.u).slice(0,60);if(m.a)v.a=String(m.a).slice(0,40);if(m.r)v.r=String(m.r).slice(0,2000);return d.ref('rooms/'+id+'/'+m.i).set(v)})}
+
+return {configured,SDK,loadScript,firebaseApp,database,roomId,connect,send};})();
+M['auth']=(function(){
+// アカウント(Firebase Authentication)。js/firebase-config.js が空なら何もしない(設定画面のアカウント欄も出ない)。
+// ログイン方法: メールアドレス+パスワード / Google。ユーザー名は重複不可(names/<名前> に持ち主のuidを書いて予約する)。
+// ログイン中のユーザー名は localStorage の coc_account = {"uid","name","email"} に写し、abyss.js の accountName() がそこから読む
+// (自分の記録の名前・自分の記録の部屋のルーム名)。ログアウトすると「名無し」に戻る。
+const {configured,firebaseApp,database,loadScript,SDK}=M['net'];
+const $=i=>document.getElementById(i);
+const RESERVED=['SYSTEM','ABYSS','ADMIN','ADMINISTRATOR','観測者','名無し','管理者'];   // 物語の部屋名・既定名と紛らわしいものは使えない
+const normName=s=>String(s||'').normalize('NFKC').trim();
+const validName=n=>n.length>=1&&n.length<=20&&!/[\u0000-\u001f\u007f]/.test(n);
+const nameKey=n=>encodeURIComponent(normName(n).toLowerCase()).replace(/\./g,'%2E');   // 大文字小文字・全角半角のちがいは同じ名前として扱う
+const E=m=>new Error(m);
+const MSG={
+ 'auth/email-already-in-use':'このメールアドレスは、すでに登録されています',
+ 'auth/invalid-email':'メールアドレスの形が正しくありません',
+ 'auth/weak-password':'パスワードは6文字以上にしてください',
+ 'auth/missing-password':'パスワードを入力してください',
+ 'auth/user-not-found':'メールアドレスかパスワードが違います','auth/wrong-password':'メールアドレスかパスワードが違います','auth/invalid-credential':'メールアドレスかパスワードが違います',
+ 'auth/too-many-requests':'試行回数が多すぎます。しばらく待ってから、もう一度試してください',
+ 'auth/popup-closed-by-user':'ログインがキャンセルされました','auth/cancelled-popup-request':'ログインがキャンセルされました',
+ 'auth/popup-blocked':'ポップアップがブロックされました。許可してから、もう一度試してください',
+ 'auth/network-request-failed':'通信できません。ネットワークを確認してください',
+ 'auth/unauthorized-domain':'このサイトのドメインが、Firebaseの「承認済みドメイン」に入っていません',
+ 'auth/operation-not-allowed':'このログイン方法が、Firebaseで有効になっていません'};
+const mapErr=e=>(e&&e.code&&MSG[e.code])||(e&&e.message&&!e.code?e.message:'失敗しました'+(e&&e.code?'('+e.code+')':''));
+let fu=null,name=null,mode='in',busy=false;
+const writeLocal=a=>{try{localStorage.setItem('coc_account',JSON.stringify(a||null))}catch(e){}};
+const syncName=()=>{$('acctNewName').value=name||''};
+const say=(m,ok)=>{const e=$('acctMsg');e.textContent=m||'';e.dataset.ok=ok?'1':''};
+async function authObj(){const app=await firebaseApp();if(!window.firebase.auth)await loadScript(SDK+'firebase-auth-compat.js');return window.firebase.auth(app)}
+
+function setMode(m){mode=m;$('acctNameRow').hidden=m!=='up';$('acctGo').textContent=m==='up'?'登録する':'ログイン';
+ $('acctPass').autocomplete=m==='up'?'new-password':'current-password';$('acctTabIn').setAttribute('aria-pressed',m==='in'?'true':'false');$('acctTabUp').setAttribute('aria-pressed',m==='up'?'true':'false');say('')}
+function render(){const needName=!!fu&&!name;
+ $('acctOut').hidden=!!fu;$('acctIn').hidden=!fu;
+ $('acctStatus').textContent=fu?(needName?'ログイン中です。ユーザー名を決めてください':'ログイン中: '+name):'未ログイン(名無しとして遊べます)';
+ $('acctEmail').textContent=fu?(fu.email||'(Googleアカウント)'):'';
+ $('acctRenameGo').textContent=needName?'決定':'変更';   // ※入力欄(acctNewName)は、ここでは触らない(入力中の名前が消えるため)。名前が決まったときだけ syncName() で入れる
+ ['acctGo','acctGoogle','acctRenameGo','acctLogout','acctReset'].forEach(id=>{$(id).disabled=busy})}
+async function readName(uid){const d=await database();return (await d.ref('users/'+uid+'/name').once('value')).val()}
+
+// ユーザー名を予約する(自分のものか、まだ誰のものでもない名前だけ)。前の名前は手放す
+async function claimName(raw){const n=normName(raw);
+ if(!validName(n))throw E('ユーザー名は1〜20文字で入力してください');
+ if(RESERVED.includes(n.toUpperCase()))throw E('その名前は使えません');
+ const a=await authObj(),u=a.currentUser;if(!u)throw E('ログインしてください');
+ const d=await database(),ref=d.ref('names/'+nameKey(n));
+ const tx=await ref.transaction(cur=>cur===null||cur===u.uid?u.uid:undefined);
+ if(!tx.committed)throw E('そのユーザー名は、すでに使われています');
+ const old=await readName(u.uid);await d.ref('users/'+u.uid+'/name').set(n);
+ if(old&&nameKey(old)!==nameKey(n))await d.ref('names/'+nameKey(old)).set(null);
+ name=n;syncName();writeLocal({uid:u.uid,name:n,email:u.email||''});render();document.dispatchEvent(new CustomEvent('account:change'));return n}
+async function nameFree(raw){const n=normName(raw);if(!validName(n))throw E('ユーザー名は1〜20文字で入力してください');if(RESERVED.includes(n.toUpperCase()))throw E('その名前は使えません');
+ const d=await database();if((await d.ref('names/'+nameKey(n)).once('value')).val())throw E('そのユーザー名は、すでに使われています')}
+
+async function task(fn,okMsg){if(busy)return;busy=true;render();say('処理中…');
+ try{await fn();say(okMsg||'',true)}catch(e){say(mapErr(e))}finally{busy=false;render()}}
+
+function init(){const box=$('acct');if(!configured()){box.hidden=true;return}
+ box.hidden=false;$('acctOut').hidden=true;$('acctIn').hidden=true;$('acctStatus').textContent='ログイン状態を確認中…';
+ setMode('in');
+ $('acctTabIn').addEventListener('click',()=>setMode('in'));$('acctTabUp').addEventListener('click',()=>setMode('up'));
+ $('acctForm').addEventListener('submit',e=>{e.preventDefault&&e.preventDefault();
+  const mail=$('acctMail').value.trim(),pass=$('acctPass').value,nm=$('acctName').value;
+  if(mode==='up')task(async()=>{await nameFree(nm);const a=await authObj();await a.createUserWithEmailAndPassword(mail,pass);await claimName(nm)},'登録しました');
+  else task(async()=>{const a=await authObj();await a.signInWithEmailAndPassword(mail,pass)},'ログインしました');
+  $('acctPass').value=''});
+ $('acctGoogle').addEventListener('click',()=>task(async()=>{const a=await authObj();await a.signInWithPopup(new window.firebase.auth.GoogleAuthProvider())},'ログインしました'));
+ $('acctReset').addEventListener('click',()=>task(async()=>{const mail=$('acctMail').value.trim();if(!mail)throw E('メールアドレスを入力してください');const a=await authObj();await a.sendPasswordResetEmail(mail)},'パスワード再設定のメールを送りました。届かなければ、迷惑メールも確認してください'));
+ $('acctRename').addEventListener('submit',e=>{e.preventDefault&&e.preventDefault();const v=$('acctNewName').value;task(()=>claimName(v),'ユーザー名を決めました')});   // 押した時点の入力を先に読む
+ $('acctLogout').addEventListener('click',()=>task(async()=>{const a=await authObj();await a.signOut()},'ログアウトしました'));
+ (async()=>{try{const a=await authObj();
+  a.onAuthStateChanged(async u=>{const prev=fu;fu=u;
+   if(!u){name=null;syncName();writeLocal(null);render();document.dispatchEvent(new CustomEvent('account:change'));return}
+   if(!prev||prev.uid!==u.uid)name=null;
+   let nm=null;try{nm=await readName(u.uid)}catch(e){}
+   if(fu!==u)return;                       // 読んでいる間に別の状態になっていたら、やめる
+   if(nm)name=nm;
+   syncName();
+   writeLocal(name?{uid:u.uid,name,email:u.email||''}:null);render();document.dispatchEvent(new CustomEvent('account:change'))})
+ }catch(e){$('acctStatus').textContent='アカウント機能に接続できません(この端末だけで遊べます)'}})()}
+
+return {init};})();
+M['profile']=(function(){
+// マイページ: 表示名・アイコン・自己紹介。チャットとダイスツールの名前は「表示名(使っているキャラシの名前)」で出す。
+// 保存先は localStorage の coc_profile。ログイン中は、アカウント(users/<uid>/profile)にも保存して、別の端末へ引き継ぐ。
+const {cur}=M['dice-core'];
+const {configured,database}=M['net'];
+const $=i=>document.getElementById(i);
+// アイコンは絵文字ではなく線画(Lucide)+色。ほかの人にも見えるよう、メッセージには「アイコン名:色」の短い文字だけを付ける
+const ICONS=['user','ghost','skull','eye','cat','moon','flame','book-open','key-round','flask-conical','feather','anchor'];
+const COLORS=['#c9a45c','#6fae9a','#b05a5a','#8fa3d8','#b78fd8','#c8c8c8'];
+const K='coc_profile';
+const DEF={name:'',icon:'user',color:COLORS[0],bio:''};
+let P={...DEF};
+try{const r=JSON.parse(localStorage.getItem(K)||'null');if(r&&typeof r==='object')P={...DEF,...clean(r)}}catch(e){}
+function clean(r){const o={};
+ if(typeof r.name==='string')o.name=r.name.normalize('NFKC').trim().slice(0,20);
+ if(ICONS.includes(r.icon))o.icon=r.icon;if(COLORS.includes(r.color))o.color=r.color;
+ if(typeof r.bio==='string')o.bio=r.bio.trim().slice(0,200);return o}
+const save=()=>{try{localStorage.setItem(K,JSON.stringify(P))}catch(e){}};
+const acct=()=>{try{return JSON.parse(localStorage.getItem('coc_account')||'null')}catch(e){return null}};
+const legacyNick=()=>{try{return localStorage.getItem('coc_nick')||''}catch(e){return''}};
+const profile=()=>({...P});
+
+// 表示名 = マイページで決めた名前 → (無ければ)アカウントのユーザー名 → (無ければ)以前のチャットの表示名 → 名無し
+function displayName(){const a=acct();return P.name||(a&&a.name)||legacyNick()||'名無し'}
+// 使っているキャラシの名前。選んでいなければ KP
+const charLabel=()=>{const c=cur();return c?c.name:'KP'};
+const fullName=()=>displayName()+'('+charLabel()+')';
+const avatarSpec=()=>P.icon+':'+P.color;
+// 届いたアイコンの指定は、許可した名前と色だけを通す(それ以外は既定)
+function parseAvatar(a){const [i,c]=String(a||'').split(':');return{icon:ICONS.includes(i)?i:'user',color:COLORS.includes(c)?c:COLORS[0]}}
+// 「自分のメッセージ」の判定に使う目印。ログイン中はアカウントのuid、そうでなければ端末ごとのランダムな値(表示名が同じ別の人と混ざらない)
+function myId(){const a=acct();if(a&&a.uid)return a.uid;try{let d=localStorage.getItem('coc_dev');if(!d){d='d'+Date.now().toString(36)+Math.random().toString(36).slice(2,10);localStorage.setItem('coc_dev',d)}return d}catch(e){return'd0'}}
+
+function setProfile(p){P={...P,...clean(p)};save();
+ if('name' in p){try{localStorage.setItem('coc_nick',P.name)}catch(e){}}   // 以前のチャットの表示名(coc_nick)も同じにしておく(空にしたとき、古い名前が残らないように)
+ document.dispatchEvent(new CustomEvent('profile:change'));push();return profile()}
+
+// ---- アカウントとの同期(ログイン中だけ。サーバーにあればそちらを使う。無ければ、いまの内容を送る) ----
+let lastUid=null;
+try{lastUid=localStorage.getItem('coc_profile_uid')||null}catch(e){}
+async function push(){const a=acct();if(!a||!a.uid||!configured())return;try{const d=await database();await d.ref('users/'+a.uid+'/profile').set({name:P.name,icon:P.icon,color:P.color,bio:P.bio})}catch(e){}}
+async function pull(){const a=acct();if(!a||!a.uid||!configured())return;
+ if(lastUid&&lastUid!==a.uid){P={...DEF};save()}   // 別のアカウントに切り替えたら、前のアカウントの内容を持ち込まない
+ lastUid=a.uid;try{localStorage.setItem('coc_profile_uid',a.uid)}catch(e){}
+ try{const d=await database();const v=(await d.ref('users/'+a.uid+'/profile').once('value')).val();
+  if(v&&typeof v==='object'){P={...DEF,...clean(v)};save();document.dispatchEvent(new CustomEvent('profile:change'))}
+  else if(P.name||P.bio||P.icon!==DEF.icon||P.color!==DEF.color)push()}catch(e){}}
+
+// ---- マイページの画面 ----
+const mk=(tag,cls)=>{const e=document.createElement(tag);if(cls)e.className=cls;return e};
+function avatarEl(spec,big){const {icon,color}=parseAvatar(spec);const s=mk('span','av'+(big?' av-lg':''));s.style.color=color;const i=mk('i');i.setAttribute('data-lucide',icon);s.append(i);return s}
+const redraw=()=>{if(window.lucide&&window.lucide.createIcons)window.lucide.createIcons()};
+let draft={...P};   // 画面で編集中の内容(「保存」で確定)
+function paint(){const nm=(draft.name||'').trim(),shown=nm||displayName();
+ const av=$('mpAv');av.textContent='';av.append(avatarEl(draft.icon+':'+draft.color,true).firstChild);av.style.color=draft.color;
+ $('mpName').textContent=shown;$('mpBioView').textContent=draft.bio||'(自己紹介は、まだありません)';
+ $('mpFull').textContent='チャットとダイスには「'+shown+'('+charLabel()+')」と表示されます。カッコの中は、ダイスツールで選んでいる探索者(選んでいなければ KP)です。';
+ $('mpCount').textContent=(draft.bio||'').length+' / 200';
+ [...$('mpIcons').children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===draft.icon?'true':'false'));
+ [...$('mpColors').children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===draft.color?'true':'false'));
+ const a=acct();$('mpAcct').textContent=a&&a.name?'ログイン中: '+a.name+'(この内容は、アカウントにも保存されます)':'未ログインです。設定の「アカウント」からログインすると、別の端末でも同じ内容を使えます。';
+ redraw()}
+function load(){draft={...P};$('mpNameIn').value=P.name;$('mpBio').value=P.bio;paint()}
+function init(){
+ const ic=$('mpIcons'),co=$('mpColors');
+ ICONS.forEach(v=>{const b=mk('button','ghost mp-ic');b.type='button';b.dataset.v=v;b.setAttribute('aria-label','アイコン: '+v);const i=mk('i');i.setAttribute('data-lucide',v);b.append(i);b.addEventListener('click',()=>{draft.icon=v;paint()});ic.append(b)});
+ COLORS.forEach(v=>{const b=mk('button','mp-co');b.type='button';b.dataset.v=v;b.style.background=v;b.setAttribute('aria-label','色 '+v);b.addEventListener('click',()=>{draft.color=v;paint()});co.append(b)});
+ $('mpNameIn').addEventListener('input',e=>{draft.name=e.target.value.slice(0,20);paint()});
+ $('mpBio').addEventListener('input',e=>{draft.bio=e.target.value.slice(0,200);paint()});
+ $('mpForm').addEventListener('submit',e=>{e.preventDefault&&e.preventDefault();setProfile(draft);load();const m=$('mpMsg');m.textContent='保存しました';m.dataset.ok='1'});
+ document.addEventListener('view',e=>{if(e.detail==='mypage'){load();$('mpMsg').textContent=''}});
+ document.addEventListener('profile:change',()=>{load()});
+ document.addEventListener('account:change',()=>{pull().then(()=>load())});
+ load();pull()}
+
+return {ICONS,COLORS,profile,displayName,charLabel,fullName,avatarSpec,parseAvatar,myId,setProfile,avatarEl,init};})();
 M['abyss']=(function(){
 // SAN値連動の隠しギミック「ABYSS」: ヒント(SAN35以下) / 1回目の突入演出 / 機密観測アーカイブ / 2回目の突入(完結編チャットイベント)
 const {getSan,getFx,resetSan,setSan,editSan,burst}=M['san-meter'];
@@ -676,9 +873,13 @@ M['dice-view']=(function(){
 const {handle,S,cur,save,statMax,statCur}=M['dice-core'];
 const {renderHelp}=M['help'];
 const {checkFumble}=M['san-meter'];
+const {fullName,avatarSpec,parseAvatar}=M['profile'];
 const $=i=>document.getElementById(i);
 const AB=['STR','CON','POW','DEX','APP','SIZ','INT','EDU'];
-function add(cls,t){const d=document.createElement('div');d.className='msg '+cls;d.textContent=t;$('dlog').append(d);$('dlog').scrollTop=1e9}
+// 自分の入力には、チャットと同じ「アイコン 表示名(探索者の名前)」を付ける
+function add(cls,t,who){const d=document.createElement('div');d.className='msg '+cls;d.textContent=t;
+ if(who){const w=document.createElement('div');w.className='who';w.textContent=who;const p=parseAvatar(avatarSpec()),av=document.createElement('span'),ic=document.createElement('i');av.className='av av-sm';av.style.color=p.color;ic.setAttribute('data-lucide',p.icon);av.append(ic);w.prepend(av);d.prepend(w)}
+ $('dlog').append(d);$('dlog').scrollTop=1e9;if(who&&window.lucide&&window.lucide.createIcons)window.lucide.createIcons()}
 function fillPc(){const s=$('dpc');s.textContent='';s.add(new Option('指定なし',-1));S.lib.forEach((c,i)=>s.add(new Option(c.name,i)));s.value=S.active}
 function stat(){const b=$('dstat'),c=cur();b.textContent='';if(!c){b.textContent='探索者を選ぶか、「登録」で駒出力を貼ると使えます';return}
  const mx=statMax(c);['HP','MP','SAN'].forEach(k=>{const v=statCur(c,k),s=document.createElement('span');s.textContent=k+' '+(v===undefined?'?':v)+(mx[k]===undefined?'':'/'+mx[k]);b.append(s)})}
@@ -694,7 +895,7 @@ function ref(){const box=$('dref'),c=cur();box.textContent='';
   Object.keys(c.skills).filter(k=>!/×5$/.test(k)&&(!q||k.toUpperCase().includes(q))).forEach(k=>{const r=document.createElement('div'),a=document.createElement('span'),v=document.createElement('span');r.className='r';a.textContent=k;v.textContent=c.skills[k];r.append(a,v);list.append(r)})};
  f.addEventListener('input',draw);draw();box.append(ab,f,list)}
 const closeMobile=()=>{if(innerWidth<=760){$('dice-layout').classList.remove('open');document.body.classList.remove('drawer')}};
-function exec(v){add('me',v);
+function exec(v){add('me',v,fullName());
  if(v.toLowerCase()==='help'){$('dice-layout').classList.add('open');return}
  const r=handle(v);checkFumble(v,r);add('bot',r===null?'コマンドが見つかりません。右の「ツール」から入力サポートとコマンド一覧を開けます。':r);stat();ref()}
 function send(){const v=$('dinp').value.trim();if(!v)return;$('dinp').value='';exec(v)}
@@ -708,132 +909,12 @@ function init(){renderHelp($('helpDice'),{use,run});fillPc();stat();ref();
  $('dinp').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}})}
 
 return {init};})();
-M['net']=(function(){
-// 端末をまたぐチャットの共有(Firebase Realtime Database)。
-// js/firebase-config.js に接続設定が入っているときだけ動く。空なら何もしない(今までどおり、この端末の中だけ)。
-// 物語の部屋(ABYSS / SYSTEM / 自分の記録の部屋)は共有しない(chat.js 側で呼ばない)。
-const CFG=()=>window.COC_FIREBASE||{};
-const configured=()=>{const c=CFG();return !!(c.apiKey&&c.databaseURL)};
-const SDK='https://www.gstatic.com/firebasejs/10.12.5/';   // 公式SDK(compat版。固定バージョン)
-let app=null,loading=null;
-function loadScript(src){return new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=()=>rej(new Error('load '+src));(document.head||document.documentElement).append(s)})}
-function sdk(){if(window.firebase&&window.firebase.database)return Promise.resolve();
- return loading||(loading=loadScript(SDK+'firebase-app-compat.js').then(()=>loadScript(SDK+'firebase-database-compat.js')))}
-// 共有の入口(アプリ本体とデータベース)。チャットとアカウントの両方が使う
-async function firebaseApp(){await sdk();if(!app)app=window.firebase.initializeApp(CFG());return app}
-async function db(){const a=await firebaseApp();return window.firebase.database(a)}
-const database=db;
-
-// 部屋の識別子: 「ルーム名+パスワード」のSHA-256。サーバーには名前もパスワードも送らない(同じ組み合わせの人だけが、同じ部屋にたどり着く)
-async function roomId(name,pass){const s='coc-room\u0000'+String(name).normalize('NFKC').trim()+'\u0000'+String(pass);
- try{const c=window.crypto&&window.crypto.subtle;if(c){const b=new Uint8Array(await c.digest('SHA-256',new TextEncoder().encode(s)));return[...b].map(x=>x.toString(16).padStart(2,'0')).join('')}}catch(e){}
- let h1=5381,h2=52711;for(const ch of s){h1=((h1<<5)+h1+ch.charCodeAt(0))>>>0;h2=((h2<<5)^h2^ch.charCodeAt(0))>>>0}
- return 'x'+h1.toString(36)+h2.toString(36)+s.length.toString(36)}
-
-// 部屋につないで、届いたメッセージ(直近200件+これから)を onMsg に渡す。onState: 'connecting' | 'ok' | 'err'。戻り値=切断する関数
-function connect(id,onMsg,onState){let off=false,ref=null,conn=null,everOk=false;
- const t=setTimeout(()=>{if(!everOk&&!off)onState('err')},10000);   // 10秒つながらなければ「共有できません」
- (async()=>{try{const d=await db();if(off)return;
-  conn=d.ref('.info/connected');conn.on('value',s=>{if(s.val()){everOk=true;clearTimeout(t);onState('ok')}else if(everOk)onState('connecting')});
-  ref=d.ref('rooms/'+id).limitToLast(200);
-  const h=s=>{const v=s.val();if(v&&typeof v==='object')onMsg({...v,i:s.key})};
-  ref.on('child_added',h,()=>onState('err'));ref.on('child_changed',h)
- }catch(e){if(!off){clearTimeout(t);onState('err')}}})();
- return()=>{off=true;clearTimeout(t);try{ref&&ref.off('child_added');ref&&ref.off('child_changed');conn&&conn.off('value')}catch(e){}}}
-
-// 1件送る。m.i(メッセージID)をそのままキーにするので、自分の送信が戻ってきても重複しない。時刻はサーバー時刻
-function send(id,m){return db().then(d=>{const v={n:String(m.n||'').slice(0,60),t:String(m.t||'').slice(0,500),ts:window.firebase.database.ServerValue.TIMESTAMP};
- if(m.u)v.u=String(m.u).slice(0,60);if(m.r)v.r=String(m.r).slice(0,2000);return d.ref('rooms/'+id+'/'+m.i).set(v)})}
-
-return {configured,SDK,loadScript,firebaseApp,database,roomId,connect,send};})();
-M['auth']=(function(){
-// アカウント(Firebase Authentication)。js/firebase-config.js が空なら何もしない(設定画面のアカウント欄も出ない)。
-// ログイン方法: メールアドレス+パスワード / Google。ユーザー名は重複不可(names/<名前> に持ち主のuidを書いて予約する)。
-// ログイン中のユーザー名は localStorage の coc_account = {"uid","name","email"} に写し、abyss.js の accountName() がそこから読む
-// (自分の記録の名前・自分の記録の部屋のルーム名)。ログアウトすると「名無し」に戻る。
-const {configured,firebaseApp,database,loadScript,SDK}=M['net'];
-const $=i=>document.getElementById(i);
-const RESERVED=['SYSTEM','ABYSS','ADMIN','ADMINISTRATOR','観測者','名無し','管理者'];   // 物語の部屋名・既定名と紛らわしいものは使えない
-const normName=s=>String(s||'').normalize('NFKC').trim();
-const validName=n=>n.length>=1&&n.length<=20&&!/[\u0000-\u001f\u007f]/.test(n);
-const nameKey=n=>encodeURIComponent(normName(n).toLowerCase()).replace(/\./g,'%2E');   // 大文字小文字・全角半角のちがいは同じ名前として扱う
-const E=m=>new Error(m);
-const MSG={
- 'auth/email-already-in-use':'このメールアドレスは、すでに登録されています',
- 'auth/invalid-email':'メールアドレスの形が正しくありません',
- 'auth/weak-password':'パスワードは6文字以上にしてください',
- 'auth/missing-password':'パスワードを入力してください',
- 'auth/user-not-found':'メールアドレスかパスワードが違います','auth/wrong-password':'メールアドレスかパスワードが違います','auth/invalid-credential':'メールアドレスかパスワードが違います',
- 'auth/too-many-requests':'試行回数が多すぎます。しばらく待ってから、もう一度試してください',
- 'auth/popup-closed-by-user':'ログインがキャンセルされました','auth/cancelled-popup-request':'ログインがキャンセルされました',
- 'auth/popup-blocked':'ポップアップがブロックされました。許可してから、もう一度試してください',
- 'auth/network-request-failed':'通信できません。ネットワークを確認してください',
- 'auth/unauthorized-domain':'このサイトのドメインが、Firebaseの「承認済みドメイン」に入っていません',
- 'auth/operation-not-allowed':'このログイン方法が、Firebaseで有効になっていません'};
-const mapErr=e=>(e&&e.code&&MSG[e.code])||(e&&e.message&&!e.code?e.message:'失敗しました'+(e&&e.code?'('+e.code+')':''));
-let fu=null,name=null,mode='in',busy=false;
-const writeLocal=a=>{try{localStorage.setItem('coc_account',JSON.stringify(a||null))}catch(e){}};
-const syncName=()=>{$('acctNewName').value=name||''};
-const say=(m,ok)=>{const e=$('acctMsg');e.textContent=m||'';e.dataset.ok=ok?'1':''};
-async function authObj(){const app=await firebaseApp();if(!window.firebase.auth)await loadScript(SDK+'firebase-auth-compat.js');return window.firebase.auth(app)}
-
-function setMode(m){mode=m;$('acctNameRow').hidden=m!=='up';$('acctGo').textContent=m==='up'?'登録する':'ログイン';
- $('acctPass').autocomplete=m==='up'?'new-password':'current-password';$('acctTabIn').setAttribute('aria-pressed',m==='in'?'true':'false');$('acctTabUp').setAttribute('aria-pressed',m==='up'?'true':'false');say('')}
-function render(){const needName=!!fu&&!name;
- $('acctOut').hidden=!!fu;$('acctIn').hidden=!fu;
- $('acctStatus').textContent=fu?(needName?'ログイン中です。ユーザー名を決めてください':'ログイン中: '+name):'未ログイン(名無しとして遊べます)';
- $('acctEmail').textContent=fu?(fu.email||'(Googleアカウント)'):'';
- $('acctRenameGo').textContent=needName?'決定':'変更';   // ※入力欄(acctNewName)は、ここでは触らない(入力中の名前が消えるため)。名前が決まったときだけ syncName() で入れる
- ['acctGo','acctGoogle','acctRenameGo','acctLogout','acctReset'].forEach(id=>{$(id).disabled=busy})}
-async function readName(uid){const d=await database();return (await d.ref('users/'+uid+'/name').once('value')).val()}
-
-// ユーザー名を予約する(自分のものか、まだ誰のものでもない名前だけ)。前の名前は手放す
-async function claimName(raw){const n=normName(raw);
- if(!validName(n))throw E('ユーザー名は1〜20文字で入力してください');
- if(RESERVED.includes(n.toUpperCase()))throw E('その名前は使えません');
- const a=await authObj(),u=a.currentUser;if(!u)throw E('ログインしてください');
- const d=await database(),ref=d.ref('names/'+nameKey(n));
- const tx=await ref.transaction(cur=>cur===null||cur===u.uid?u.uid:undefined);
- if(!tx.committed)throw E('そのユーザー名は、すでに使われています');
- const old=await readName(u.uid);await d.ref('users/'+u.uid+'/name').set(n);
- if(old&&nameKey(old)!==nameKey(n))await d.ref('names/'+nameKey(old)).set(null);
- name=n;syncName();writeLocal({uid:u.uid,name:n,email:u.email||''});render();document.dispatchEvent(new CustomEvent('account:change'));return n}
-async function nameFree(raw){const n=normName(raw);if(!validName(n))throw E('ユーザー名は1〜20文字で入力してください');if(RESERVED.includes(n.toUpperCase()))throw E('その名前は使えません');
- const d=await database();if((await d.ref('names/'+nameKey(n)).once('value')).val())throw E('そのユーザー名は、すでに使われています')}
-
-async function task(fn,okMsg){if(busy)return;busy=true;render();say('処理中…');
- try{await fn();say(okMsg||'',true)}catch(e){say(mapErr(e))}finally{busy=false;render()}}
-
-function init(){const box=$('acct');if(!configured()){box.hidden=true;return}
- box.hidden=false;$('acctOut').hidden=true;$('acctIn').hidden=true;$('acctStatus').textContent='ログイン状態を確認中…';
- setMode('in');
- $('acctTabIn').addEventListener('click',()=>setMode('in'));$('acctTabUp').addEventListener('click',()=>setMode('up'));
- $('acctForm').addEventListener('submit',e=>{e.preventDefault&&e.preventDefault();
-  const mail=$('acctMail').value.trim(),pass=$('acctPass').value,nm=$('acctName').value;
-  if(mode==='up')task(async()=>{await nameFree(nm);const a=await authObj();await a.createUserWithEmailAndPassword(mail,pass);await claimName(nm)},'登録しました');
-  else task(async()=>{const a=await authObj();await a.signInWithEmailAndPassword(mail,pass)},'ログインしました');
-  $('acctPass').value=''});
- $('acctGoogle').addEventListener('click',()=>task(async()=>{const a=await authObj();await a.signInWithPopup(new window.firebase.auth.GoogleAuthProvider())},'ログインしました'));
- $('acctReset').addEventListener('click',()=>task(async()=>{const mail=$('acctMail').value.trim();if(!mail)throw E('メールアドレスを入力してください');const a=await authObj();await a.sendPasswordResetEmail(mail)},'パスワード再設定のメールを送りました。届かなければ、迷惑メールも確認してください'));
- $('acctRename').addEventListener('submit',e=>{e.preventDefault&&e.preventDefault();const v=$('acctNewName').value;task(()=>claimName(v),'ユーザー名を決めました')});   // 押した時点の入力を先に読む
- $('acctLogout').addEventListener('click',()=>task(async()=>{const a=await authObj();await a.signOut()},'ログアウトしました'));
- (async()=>{try{const a=await authObj();
-  a.onAuthStateChanged(async u=>{const prev=fu;fu=u;
-   if(!u){name=null;syncName();writeLocal(null);render();document.dispatchEvent(new CustomEvent('account:change'));return}
-   if(!prev||prev.uid!==u.uid)name=null;
-   let nm=null;try{nm=await readName(u.uid)}catch(e){}
-   if(fu!==u)return;                       // 読んでいる間に別の状態になっていたら、やめる
-   if(nm)name=nm;
-   syncName();
-   writeLocal(name?{uid:u.uid,name,email:u.email||''}:null);render();document.dispatchEvent(new CustomEvent('account:change'))})
- }catch(e){$('acctStatus').textContent='アカウント機能に接続できません(この端末だけで遊べます)'}})()}
-
-return {init};})();
 M['chat']=(function(){
 const {handle,S,cur,save,statMax,statCur}=M['dice-core'];
 const {renderHelp}=M['help'];
 const {checkFumble}=M['san-meter'];
 const {configured,roomId,connect,send:netSend}=M['net'];
+const {displayName,fullName,avatarSpec,parseAvatar,setProfile,myId}=M['profile'];
 const {abyssEntry,firstEntry,startEvent,startSystem,startSelf,startTamper,selfSan,selfRoom,onRoll}=M['abyss'];
 const $=i=>document.getElementById(i);
 let key=null,nick='',roomLabel='',ak=null,sk=null;   // sk: 自分の記録の部屋のキー(SANコマンドがサイトのSANを動かす)   // ak: ABYSS 部屋のキー(完結編イベント用)
@@ -849,30 +930,32 @@ async function startShare(k,spec){stopShare();if(!configured())return;const ver=
  netOff=connect(id,m=>mergeIn(k,m),st=>{if(ver===netVer)setNet(st)})}
 // 届いたメッセージを、この端末の保存に取り込む(IDで重複を防ぎ、サーバー時刻の順に並べる)
 function mergeIn(k,m){const a=msgsOf(k),j=a.findIndex(x=>x.i===m.i);
- if(j>=0){if(a[j].ts===m.ts)return;a[j].ts=m.ts}else a.push({u:m.u||'',n:m.n,t:m.t,r:m.r||'',i:m.i,ts:m.ts});
+ if(j>=0){if(a[j].ts===m.ts)return;a[j].ts=m.ts}else a.push({u:m.u||'',n:m.n,t:m.t,r:m.r||'',a:m.a||'',i:m.i,ts:m.ts});
  a.sort((x,y)=>(x.ts||0)-(y.ts||0));
  try{localStorage.setItem('coc_chat_'+k,JSON.stringify(a.slice(-300)))}catch(e){}if(key===k)render()}
 function msgs(){return msgsOf(key)}
 function msgsOf(k){try{return JSON.parse(localStorage.getItem('coc_chat_'+k)||'[]')}catch(e){return[]}}
 function putTo(k,m){const a=msgsOf(k);a.push(m);try{localStorage.setItem('coc_chat_'+k,JSON.stringify(a.slice(-300)))}catch(e){}if(key===k)render()}
-function put(m){m={...m,i:uid(),ts:Date.now()};putTo(key,m);if(netId&&netKey===key)netSend(netId,m).catch(()=>setNet('err'))}   // 共有中の部屋なら、相手にも送る(物語の演出の発言は putTo で直接書くので、共有されない)
-function myName(){const c=cur();return c?c.name:nick+'(KP)'}
-function render(){const box=$('clog');box.textContent='';msgs().forEach(m=>{const d=document.createElement('div');d.className='msg'+(m.u===nick?' me':'')+(m.c?' '+m.c:'');
- const t=document.createElement('div');t.textContent=m.t;if(m.n){const w=document.createElement('div');w.className='who';w.textContent=m.n;d.append(w)}d.append(t);
- if(m.r){const r=document.createElement('div');r.className='res';r.textContent=m.r;d.append(r)}box.append(d)});box.scrollTop=1e9}
-function enter(k,label,spec){nick=($('nick').value.trim()||'名無し').slice(0,20);try{localStorage.setItem('coc_nick',nick)}catch(e){}key=k;roomLabel=label;
+function put(m){m={...m,a:avatarSpec(),i:uid(),ts:Date.now()};putTo(key,m);if(netId&&netKey===key)netSend(netId,m).catch(()=>setNet('err'))}   // 共有中の部屋なら、相手にも送る(物語の演出の発言は putTo で直接書くので、共有されない)
+function myName(){return fullName()}   // 表示名(使っている探索者の名前。選んでいなければ KP)
+function render(){const box=$('clog');box.textContent='';msgs().forEach(m=>{const d=document.createElement('div');d.className='msg'+(m.u===myId()||m.u===nick?' me':'')+(m.c?' '+m.c:'');
+ const t=document.createElement('div');t.textContent=m.t;if(m.n){const w=document.createElement('div');w.className='who';w.textContent=m.n;
+  if(m.a){const p=parseAvatar(m.a),av=document.createElement('span'),ic=document.createElement('i');av.className='av av-sm';av.style.color=p.color;ic.setAttribute('data-lucide',p.icon);av.append(ic);w.prepend(av)}
+  d.append(w)}d.append(t);
+ if(m.r){const r=document.createElement('div');r.className='res';r.textContent=m.r;d.append(r)}box.append(d)});box.scrollTop=1e9;if(window.lucide&&window.lucide.createIcons)window.lucide.createIcons()}
+function enter(k,label,spec){nick=($('nick').value.trim()||displayName()).slice(0,20);if(nick!==displayName())setProfile({name:nick});try{localStorage.setItem('coc_nick',nick)}catch(e){}key=k;roomLabel=label;
  $('gate').hidden=true;$('chat-layout').hidden=false;$('roomLabel').textContent=label;render();side();if(spec)startShare(k,spec);else stopShare()}
 function side(){const sel=$('pc');sel.textContent='';const o0=new Option('キャラなし / KP',-1);sel.add(o0);S.lib.forEach((c,i)=>sel.add(new Option(c.name,i)));sel.value=S.active;vit();skills()}
 function vit(){const box=$('vitals');box.textContent='';const c=cur();if(!c){return}const mx=statMax(c);
  const amt=document.createElement('input');amt.value='1';amt.setAttribute('aria-label','増減量(1d3も可)');amt.style.cssText='width:90px;margin:6px 10px';
  ['HP','MP','SAN'].forEach(k=>{const row=document.createElement('div');row.className='vit';const s=document.createElement('span');const v=statCur(c,k);s.textContent=k+' '+(v===undefined?'?':v)+(mx[k]===undefined?'':'/'+mx[k]);
-  [['−','-'],['＋','+']].forEach(([l,op])=>{const b=document.createElement('button');b.className='ghost';b.textContent=l;b.addEventListener('click',()=>{const r=handle(k.toLowerCase()+op+(amt.value.trim()||'1'));put({u:nick,n:myName(),t:k+' '+op+amt.value,r:r||'変更できませんでした'});vit();skills()});row.append(b)});
+  [['−','-'],['＋','+']].forEach(([l,op])=>{const b=document.createElement('button');b.className='ghost';b.textContent=l;b.addEventListener('click',()=>{const r=handle(k.toLowerCase()+op+(amt.value.trim()||'1'));put({u:myId(),n:myName(),t:k+' '+op+amt.value,r:r||'変更できませんでした'});vit();skills()});row.append(b)});
   row.prepend(s);box.append(row)});box.append(amt)}
 function skills(){const box=$('skills');box.textContent='';const c=cur();if(!c)return;const f=$('skf').value.trim().toUpperCase();
  Object.keys(c.skills).filter(k=>!/×5$/.test(k)&&(!f||k.toUpperCase().includes(f))).forEach(k=>{const b=document.createElement('button');const a=document.createElement('span'),v=document.createElement('span');a.textContent=k;v.textContent=c.skills[k];b.append(a,v);
   b.addEventListener('click',()=>{$('cinp').value='dd'+k;$('cinp').focus()});box.append(b)})}
 function sendText(v){const own=sk&&key===sk?selfSan(v):null;   // 自分の記録の部屋では san-3 などが、サイト側のSANを動かす
- const r=own!==null?own:handle(v);if(own===null)checkFumble(v,r);put({u:nick,n:myName(),t:v,r:r||''});vit();skills();if(ak&&key===ak)onRoll(v,r,evApi())}
+ const r=own!==null?own:handle(v);if(own===null)checkFumble(v,r);put({u:myId(),n:myName(),t:v,r:r||''});vit();skills();if(ak&&key===ak)onRoll(v,r,evApi())}
 function send(){const v=$('cinp').value.trim();if(!v)return;$('cinp').value='';sendText(v)}
 function leaveRoom(){$('chat-layout').hidden=true;$('gate').hidden=false;$('ctyp').hidden=true;key=null;ak=null;sk=null;stopShare()}
 // 完結編イベント用: 入室した部屋(k)に書き込む。途中で退室していても、別の部屋に混ざらない
@@ -895,7 +978,7 @@ function rebuildRooms(map){Object.keys(map).forEach(name=>{const k='p:'+hash(nam
  const e=document.getElementById('ctyp');if(e)e.hidden=true}
 document.addEventListener('abyss:reset',()=>rebuildRooms({ABYSS:[],SYSTEM:[]}));
 document.addEventListener('abyss:rooms',e=>rebuildRooms((e&&e.detail)||{}));
-function init(){renderHelp($('helpChat'),{use,run});try{$('nick').value=localStorage.getItem('coc_nick')||''}catch(e){}
+function init(){renderHelp($('helpChat'),{use,run});{const dn=displayName();$('nick').value=dn==='名無し'?'':dn}document.addEventListener('profile:change',()=>{const dn=displayName();$('nick').value=dn==='名無し'?'':dn});
  $('goPrivate').addEventListener('click',()=>{const n=$('rname').value.trim(),p=$('rpass').value;if(!n||!p){alert('ルーム名とパスワードを入力してください');return}
   const ab=abyssEntry(n,p);$('rname').value='';$('rpass').value='';   // 入力欄は空に戻す(ブラウザの保存・自動入力の対象にしない)
   if(ab==='first'){firstEntry();return}   // 初回の「ABYSS」は、演出を経て隠しページへ
@@ -1066,6 +1149,7 @@ const {LINKS,SITE}=M['config'];
 const {init:dice}=M['dice-view'];
 const {init:chat}=M['chat'];
 const {init:account}=M['auth'];
+const {init:profile}=M['profile'];
 const {init:scn}=M['scenarios'];
 const {init:sheets}=M['sheets'];
 const {init:san}=M['san'];
@@ -1074,7 +1158,7 @@ const {init:meter,mountControls}=M['san-meter'];
 const {init:intro}=M['intro'];
 const {init:abyss,isUnlocked}=M['abyss'];
 const $=i=>document.getElementById(i);
-const VIEWS=['home','dice','sheets','chat','recruit','abyss'];
+const VIEWS=['home','dice','sheets','chat','recruit','mypage','abyss'];
 const mobile=()=>innerWidth<=760;
 
 // --- テーマ ---
@@ -1113,7 +1197,7 @@ function route(){let v=location.hash.replace(/^#\/?/,'')||'home';if(!VIEWS.inclu
  document.querySelectorAll('.sb-nav a').forEach(a=>a.classList.toggle('on',a.dataset.route===v));
  document.body.classList.remove('drawer');if(mobile())setSb(false);
  window.scrollTo(0,0);if(window.lucide)lucide.createIcons();document.dispatchEvent(new CustomEvent('view',{detail:v}))}
-sheets();dice();chat();recruit();scn();san();abyss();account();addEventListener('hashchange',route);route();
+sheets();dice();chat();recruit();scn();san();abyss();account();profile();addEventListener('hashchange',route);route();
 meter();mountControls($('settingsBody'));intro();
 
 return {};})();

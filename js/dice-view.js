@@ -1,9 +1,13 @@
 import {handle,S,cur,save,statMax,statCur} from './dice-core.js';
 import {renderHelp} from './help.js';
 import {checkFumble} from './san-meter.js';
+import {fullName,avatarSpec,parseAvatar} from './profile.js';
 const $=i=>document.getElementById(i);
 const AB=['STR','CON','POW','DEX','APP','SIZ','INT','EDU'];
-function add(cls,t){const d=document.createElement('div');d.className='msg '+cls;d.textContent=t;$('dlog').append(d);$('dlog').scrollTop=1e9}
+// 自分の入力には、チャットと同じ「アイコン 表示名(探索者の名前)」を付ける
+function add(cls,t,who){const d=document.createElement('div');d.className='msg '+cls;d.textContent=t;
+ if(who){const w=document.createElement('div');w.className='who';w.textContent=who;const p=parseAvatar(avatarSpec()),av=document.createElement('span'),ic=document.createElement('i');av.className='av av-sm';av.style.color=p.color;ic.setAttribute('data-lucide',p.icon);av.append(ic);w.prepend(av);d.prepend(w)}
+ $('dlog').append(d);$('dlog').scrollTop=1e9;if(who&&window.lucide&&window.lucide.createIcons)window.lucide.createIcons()}
 function fillPc(){const s=$('dpc');s.textContent='';s.add(new Option('指定なし',-1));S.lib.forEach((c,i)=>s.add(new Option(c.name,i)));s.value=S.active}
 function stat(){const b=$('dstat'),c=cur();b.textContent='';if(!c){b.textContent='探索者を選ぶか、「登録」で駒出力を貼ると使えます';return}
  const mx=statMax(c);['HP','MP','SAN'].forEach(k=>{const v=statCur(c,k),s=document.createElement('span');s.textContent=k+' '+(v===undefined?'?':v)+(mx[k]===undefined?'':'/'+mx[k]);b.append(s)})}
@@ -19,7 +23,7 @@ function ref(){const box=$('dref'),c=cur();box.textContent='';
   Object.keys(c.skills).filter(k=>!/×5$/.test(k)&&(!q||k.toUpperCase().includes(q))).forEach(k=>{const r=document.createElement('div'),a=document.createElement('span'),v=document.createElement('span');r.className='r';a.textContent=k;v.textContent=c.skills[k];r.append(a,v);list.append(r)})};
  f.addEventListener('input',draw);draw();box.append(ab,f,list)}
 const closeMobile=()=>{if(innerWidth<=760){$('dice-layout').classList.remove('open');document.body.classList.remove('drawer')}};
-function exec(v){add('me',v);
+function exec(v){add('me',v,fullName());
  if(v.toLowerCase()==='help'){$('dice-layout').classList.add('open');return}
  const r=handle(v);checkFumble(v,r);add('bot',r===null?'コマンドが見つかりません。右の「ツール」から入力サポートとコマンド一覧を開けます。':r);stat();ref()}
 function send(){const v=$('dinp').value.trim();if(!v)return;$('dinp').value='';exec(v)}

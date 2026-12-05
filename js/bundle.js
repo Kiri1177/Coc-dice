@@ -354,9 +354,20 @@ const MSG={
  'auth/unauthorized-domain':'このサイトのドメインが、Firebaseの「承認済みドメイン」に入っていません',
  'auth/operation-not-allowed':'このログイン方法が、Firebaseで有効になっていません'};
 const mapErr=e=>(e&&e.code&&MSG[e.code])||(e&&e.message&&!e.code?e.message:'失敗しました'+(e&&e.code?'('+e.code+')':''));
+// ---- 以前ログインしたアカウント(この端末の中だけ。名前・メール・uid・Googleかどうか・最後に使った時刻。パスワードや認証の情報は覚えない) ----
+// 押したときの動き: Googleのアカウントは、そのメールをヒントにGoogleのログイン画面を開く / メール+パスワードのアカウントは、メール欄に入れてパスワードの入力を待つ。
+// (Firebaseの仕組み上、パスワードなしで切り替えることはできない。通信も増えない)
+const AK='coc_accounts',AMAX=5;
+function pastRead(){try{const r=JSON.parse(localStorage.getItem(AK)||'[]');if(!Array.isArray(r))return[];
+ return r.filter(x=>x&&typeof x.uid==='string'&&x.uid&&x.uid.length<=40&&typeof x.name==='string'&&typeof x.email==='string').map(x=>({uid:x.uid,name:x.name.slice(0,20),email:x.email.slice(0,100),g:x.g===true,t:+x.t||0})).sort((a,b)=>b.t-a.t).slice(0,AMAX)}catch(e){return[]}}
+const pastWrite=a=>{try{localStorage.setItem(AK,JSON.stringify(a))}catch(e){}};
+function remember(u,n){if(!u||!u.uid||!n)return;const g=!!(u.providerData&&u.providerData.some(p=>p&&p.providerId==='google.com'));
+ pastWrite([{uid:u.uid,name:String(n).slice(0,20),email:String(u.email||'').slice(0,100),g,t:Date.now()},...pastRead().filter(x=>x.uid!==u.uid)].slice(0,AMAX))}
+const forget=uid=>{pastWrite(pastRead().filter(x=>x.uid!==uid));render()};
 let fu=null,name=null,mode='in',busy=false;
 const writeLocal=a=>{try{localStorage.setItem('coc_account',JSON.stringify(a||null))}catch(e){}};
 const syncName=()=>{$('acctNewName').value=name||''};
+const mkb=(cls,txt)=>{const e=document.createElement('button');e.type='button';e.className=cls;if(txt!=null)e.textContent=txt;return e};
 const say=(m,ok)=>{const e=$('acctMsg');e.textContent=m||'';e.dataset.ok=ok?'1':''};
 async function authObj(){const app=await firebaseApp();if(!window.firebase.auth)await loadScript(SDK+'firebase-auth-compat.js');return window.firebase.auth(app)}
 
@@ -367,7 +378,20 @@ function render(){const needName=!!fu&&!name;
  $('acctStatus').textContent=fu?(needName?'ログイン中です。ユーザー名を決めてください':'ログイン中: '+name):'未ログイン(名無しとして遊べます)';
  $('acctEmail').textContent=fu?(fu.email||'(Googleアカウント)'):'';
  $('acctRenameGo').textContent=needName?'決定':'変更';   // ※入力欄(acctNewName)は、ここでは触らない(入力中の名前が消えるため)。名前が決まったときだけ syncName() で入れる
- ['acctGo','acctGoogle','acctRenameGo','acctLogout','acctReset'].forEach(id=>{$(id).disabled=busy})}
+ ['acctGo','acctGoogle','acctRenameGo','acctLogout','acctReset'].forEach(id=>{$(id).disabled=busy});renderLists()}
+const LK={};   // 中身が変わっていない一覧は作り直さない(押したボタンのフォーカスが消えないように)
+function listInto(boxId,listId,items){const box=$(boxId),list=$(listId);box.hidden=!items.length;
+ const key=JSON.stringify(items.map(x=>[x.uid,x.name,x.email,x.g]));if(LK[listId]===key)return;LK[listId]=key;list.textContent='';
+ items.forEach(x=>{const row=document.createElement('div');row.className='acct-row';
+  const pick=mkb('ghost acct-pick');const n=document.createElement('b');n.className='acct-name';n.textContent=x.name;const m=document.createElement('small');m.className='acct-sub';m.textContent=(x.g?'Google':'メール')+(x.email?' / '+x.email:'');pick.append(n,m);
+  pick.addEventListener('click',()=>switchTo(x));
+  const del=mkb('ghost acct-del','×');del.setAttribute('aria-label','「'+x.name+'」を一覧から消す(この端末から忘れる)');del.title='一覧から消す';del.addEventListener('click',()=>forget(x.uid));
+  row.append(pick,del);list.append(row)})}
+function renderLists(){const all=pastRead();listInto('acctPastBox','acctPast',fu?[]:all);listInto('acctSwitchBox','acctSwitch',fu?all.filter(x=>x.uid!==fu.uid):[])}
+// 一覧のアカウントを押した
+function switchTo(x){if(busy)return;
+ if(x.g)return task(async()=>{const a=await authObj();const p=new window.firebase.auth.GoogleAuthProvider();if(p.setCustomParameters&&x.email)p.setCustomParameters({login_hint:x.email});await a.signInWithPopup(p)},'ログインしました');   // ログイン中でも、そのまま別のGoogleアカウントに替わる(ポップアップは押した直後に開く必要があるので、先にログアウトしない)
+ task(async()=>{if(fu){const a=await authObj();await a.signOut()}setMode('in');$('acctMail').value=x.email;$('acctPass').value='';if(x.email)setTimeout(()=>{try{$('acctPass').focus()}catch(e){}},50)},'「'+x.name+'」のパスワードを入力してください')}
 async function readName(uid){const d=await database();return (await d.ref('users/'+uid+'/name').once('value')).val()}
 
 // ユーザー名を予約する(自分のものか、まだ誰のものでもない名前だけ)。前の名前は手放す
@@ -380,7 +404,7 @@ async function claimName(raw){const n=normName(raw);
  if(!tx.committed)throw E('そのユーザー名は、すでに使われています');
  const old=await readName(u.uid);await d.ref('users/'+u.uid+'/name').set(n);
  if(old&&nameKey(old)!==nameKey(n))await d.ref('names/'+nameKey(old)).set(null);
- name=n;syncName();writeLocal({uid:u.uid,name:n,email:u.email||''});render();document.dispatchEvent(new CustomEvent('account:change'));return n}
+ name=n;syncName();remember(u,n);writeLocal({uid:u.uid,name:n,email:u.email||''});render();document.dispatchEvent(new CustomEvent('account:change'));return n}
 async function nameFree(raw){const n=normName(raw);if(!validName(n))throw E('ユーザー名は1〜20文字で入力してください');if(RESERVED.includes(n.toUpperCase()))throw E('その名前は使えません');
  const d=await database();if((await d.ref('names/'+nameKey(n)).once('value')).val())throw E('そのユーザー名は、すでに使われています')}
 
@@ -407,7 +431,7 @@ function init(){const box=$('acct');if(!configured()){box.hidden=true;return}
    let nm=null;try{nm=await readName(u.uid)}catch(e){}
    if(fu!==u)return;                       // 読んでいる間に別の状態になっていたら、やめる
    if(nm)name=nm;
-   syncName();
+   syncName();if(name)remember(u,name);
    writeLocal(name?{uid:u.uid,name,email:u.email||''}:null);render();document.dispatchEvent(new CustomEvent('account:change'))})
  }catch(e){$('acctStatus').textContent='アカウント機能に接続できません(この端末だけで遊べます)'}})()}
 
@@ -427,7 +451,7 @@ const IMG_MAX=24000;   // 画像(データURL)の最大文字数。96px の WebP
 const IMG_RE=/^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+\/=]+$/;
 const cleanImg=s=>typeof s==='string'&&s.length<=IMG_MAX&&IMG_RE.test(s)?s:'';   // 受け取った画像は、これを通ったものだけ画面に出す
 const UID_RE=/^[A-Za-z0-9]{10,40}$/;
-const DEF={name:'',icon:'user',color:COLORS[0],bio:'',img:'',pub:false,bioPub:false};
+const DEF={name:'',icon:'user',color:COLORS[0],bio:'',img:'',pub:true,bioPub:true};   // pub / bioPub: true=公開。画面では「非公開にする」のチェック(初めはオフ=公開。ただし、ログイン中で画像・自己紹介があるときだけ実際に公開される)
 let P={...DEF};
 try{const r=JSON.parse(localStorage.getItem(K)||'null');if(r&&typeof r==='object')P={...DEF,...clean(r)}}catch(e){}
 function clean(r){const o={};
@@ -486,13 +510,14 @@ async function pull(){const a=acct();if(!a||!a.uid||!configured())return;
   else if(P.name||P.bio||P.img||P.icon!==DEF.icon||P.color!==DEF.color)push()}catch(e){}}
 
 // ---- ほかの人の画像(公開されているものだけ)。uid ごとに1回だけ読んで覚える ----
-const AV=new Map();   // uid -> 画像(データURL)。'' は「画像なし」
-const peekAvatar=uid=>AV.has(uid)?AV.get(uid):undefined;
+const AV=new Map();   // uid -> {v: 画像(データURL。'' は画像なし), t: 取得時刻}。相手が画像を変えた・公開したときに気づけるよう、一定時間たったら読み直す
+const AV_TTL_NONE=20000,AV_TTL_HIT=90000;
+const peekAvatar=uid=>AV.has(uid)?AV.get(uid).v:undefined;
 async function fetchAvatars(uids){if(!configured())return;
- const todo=[...new Set(uids)].filter(u=>typeof u==='string'&&UID_RE.test(u)&&!AV.has(u)).slice(0,20);   // uidの形でないものは読まない(変なパスを読ませない)
- if(!todo.length)return;todo.forEach(u=>AV.set(u,''));   // 読み込み中の印(二重に読まない)
+ const now=Date.now();const todo=[...new Set(uids)].filter(u=>{if(typeof u!=='string'||!UID_RE.test(u))return false;const e=AV.get(u);return !e||now-e.t>(e.v?AV_TTL_HIT:AV_TTL_NONE)}).slice(0,20);   // uidの形でないものは読まない(変なパスを読ませない)
+ if(!todo.length)return;todo.forEach(u=>AV.set(u,{v:AV.has(u)?AV.get(u).v:'',t:now}));   // 読み込み中の印(二重に読まない。前の画像は読み直しが終わるまで残す)
  try{const d=await database();let any=false;
-  await Promise.all(todo.map(async u=>{try{const v=cleanImg((await d.ref('profiles/'+u+'/img').once('value')).val());if(v){AV.set(u,v);any=true}}catch(e){}}));
+  await Promise.all(todo.map(async u=>{try{const v=cleanImg((await d.ref('profiles/'+u+'/img').once('value')).val());const old=AV.get(u).v;AV.set(u,{v,t:Date.now()});if(v!==old)any=true}catch(e){}}));
   if(any)document.dispatchEvent(new CustomEvent('avatar:loaded'))}catch(e){}}
 
 // ---- アイコンの部品(チャット・ダイスツール・マイページで共通) ----
@@ -516,30 +541,43 @@ function paint(){const nm=(draft.name||'').trim(),shown=nm||displayName(),can=ca
  $('mpCount').textContent=(draft.bio||'').length+' / 200';
  [...$('mpIcons').children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===draft.icon&&!draft.img?'true':'false'));
  [...$('mpColors').children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===draft.color?'true':'false'));
- $('mpBioPub').disabled=!can||!(draft.bio||'').trim();$('mpBioPub').checked=!!draft.bioPub&&!!(draft.bio||'').trim();
- $('mpBioNote').textContent=!can?'自己紹介を公開するには、ログインが必要です。いまは、自分だけが見られます。':!(draft.bio||'').trim()?'自己紹介を書くと、公開するかどうかを選べます。':draft.bioPub?'公開中: ほかの人が読める場所に置かれます(保存すると反映されます)。ほかの人が見られる画面は、これから追加します。':'いまは非公開です。自分だけが見られます。';
- $('mpImgPick').disabled=!can;$('mpImgClear').disabled=!draft.img;$('mpPub').disabled=!can||!draft.img;$('mpPub').checked=!!draft.pub&&!!draft.img;
- $('mpImgNote').textContent=!can?'画像のアイコンは、ログインすると使えます(ほかの人に見せるために、アカウントが必要です)。':!draft.img?'画像を選ぶと、自分の画面のプレビューが画像になります。':draft.pub?'公開中: ほかの人のチャットに、この画像が表示されます(保存すると反映されます)。':'いまは非公開です。ほかの人には、選んだ線画のアイコンが表示されます。見せたいときは、下のチェックをオンにしてください。';
- const a=acct();$('mpAcct').textContent=a&&a.name?'ログイン中: '+a.name+'(この内容は、アカウントにも保存されます)':'未ログインです。設定の「アカウント」からログインすると、別の端末でも同じ内容を使えます。';
+ $('mpImgBox').hidden=!can;$('mpBioPubBox').hidden=!can;   // ログインが必要な項目(画像のアイコン・自己紹介の公開)は、ログインしてから出す
+ const bioOk=!!(draft.bio||'').trim();
+ $('mpBioPub').disabled=!can||!bioOk;$('mpBioPub').checked=!(can&&bioOk&&draft.bioPub);   // チェック=非公開(使えないときは、実際に非公開なのでチェック済みで見せる)
+ $('mpBioNote').textContent=!can?'自己紹介を公開するには、ログインが必要です。いまは、自分だけが見られます。':!bioOk?'自己紹介を書くと、公開・非公開を選べます。':draft.bioPub?'公開中: ほかの人が読める場所に置かれます。見せたくないときは、上のチェックをオンにしてください。ほかの人が見られる画面は、これから追加します。':'非公開にしています。自分だけが見られます。';
+ $('mpImgPick').disabled=!can;$('mpImgClear').disabled=!draft.img;$('mpPub').disabled=!can||!draft.img;$('mpPub').checked=!(can&&draft.img&&draft.pub);
+ $('mpImgNote').textContent=!can?'画像のアイコンは、ログインすると使えます(ほかの人に見せるために、アカウントが必要です)。':!draft.img?'画像を選ぶと、自分の画面のプレビューが画像になります。':draft.pub?'公開中: ほかの人のチャットに、この画像が表示されます。見せたくないときは、上のチェックをオンにしてください。':'非公開にしています。ほかの人には、選んだ線画のアイコンが表示されます。';
+ const a=acct();$('mpAcct').textContent=!configured()?'':a&&a.name?'この内容は、アカウントにも保存されます(別の端末でも同じ内容を使えます)。':'上の「アカウント」でログインすると、画像のアイコンと自己紹介の公開が使えるようになります。別の端末でも同じ内容を使えます。';
  redraw()}
 function load(){draft={...P};$('mpNameIn').value=P.name;$('mpBio').value=P.bio;paint()}
-const say=(m,ok)=>{const e=$('mpMsg');e.textContent=m;e.dataset.ok=ok?'1':''};
+let sayT=null;
+const say=(m,ok)=>{const e=$('mpMsg');e.textContent=m;e.dataset.ok=ok?'1':'';if(sayT){clearTimeout(sayT);sayT=null}if(m&&ok)sayT=setTimeout(()=>{e.textContent='';e.dataset.ok='';sayT=null},2200)};   // 画面下に出る小さな通知。保存できた知らせは自動で消える
+// ---- 自動保存: アイコン・色・画像・公開の切り替えはすぐ、表示名・自己紹介は入力が止まって少ししたら(入力欄から離れたときもすぐ) ----
+let saveT=null,selfEv=false;
+function commit(force){if(saveT){clearTimeout(saveT);saveT=null}
+ const before=JSON.stringify(P),next=JSON.stringify({...P,...clean(draft)});
+ if(!force&&before===next)return;
+ selfEv=true;try{setProfile(draft)}finally{selfEv=false}   // 自分で起こした変更では、画面の入力欄を作り直さない(入力中のカーソルが飛ぶため)
+ say('保存しました',true);paint()}
+const later=()=>{if(saveT)clearTimeout(saveT);saveT=setTimeout(()=>{saveT=null;commit()},700)};
 function init(){
  const ic=$('mpIcons'),co=$('mpColors');
- ICONS.forEach(v=>{const b=mk('button','ghost mp-ic');b.type='button';b.dataset.v=v;b.setAttribute('aria-label','アイコン: '+v);const i=mk('i');i.setAttribute('data-lucide',v);b.append(i);b.addEventListener('click',()=>{draft.icon=v;draft.img='';draft.pub=false;paint()});ic.append(b)});   // 線画を選ぶと、画像はやめる
- COLORS.forEach(v=>{const b=mk('button','mp-co');b.type='button';b.dataset.v=v;b.style.background=v;b.setAttribute('aria-label','色 '+v);b.addEventListener('click',()=>{draft.color=v;paint()});co.append(b)});
- $('mpNameIn').addEventListener('input',e=>{draft.name=e.target.value.slice(0,20);paint()});
- $('mpBio').addEventListener('input',e=>{draft.bio=e.target.value.slice(0,200);if(!draft.bio.trim())draft.bioPub=false;paint()});
+ ICONS.forEach(v=>{const b=mk('button','ghost mp-ic');b.type='button';b.dataset.v=v;b.setAttribute('aria-label','アイコン: '+v);const i=mk('i');i.setAttribute('data-lucide',v);b.append(i);b.addEventListener('click',()=>{draft.icon=v;draft.img='';paint();commit()});ic.append(b)});   // 線画を選ぶと、画像はやめる
+ COLORS.forEach(v=>{const b=mk('button','mp-co');b.type='button';b.dataset.v=v;b.style.background=v;b.setAttribute('aria-label','色 '+v);b.addEventListener('click',()=>{draft.color=v;paint();commit()});co.append(b)});
+ $('mpNameIn').addEventListener('input',e=>{draft.name=e.target.value.slice(0,20);paint();later()});
+ $('mpNameIn').addEventListener('change',()=>commit());
+ $('mpBio').addEventListener('input',e=>{draft.bio=e.target.value.slice(0,200);paint();later()});
+ $('mpBio').addEventListener('change',()=>commit());
  $('mpImgPick').addEventListener('click',()=>$('mpImgFile').click());
  $('mpImgFile').addEventListener('change',async e=>{const f=e.target.files&&e.target.files[0];if(!f)return;say('画像を処理中…');
-  try{draft.img=await compressIcon(f);say('画像を選びました。「保存」で確定します',true)}catch(err){say(err&&err.message?err.message:'画像を読み込めませんでした')}
+  try{draft.img=await compressIcon(f);paint();commit(true)}catch(err){say(err&&err.message?err.message:'画像を読み込めませんでした')}
   e.target.value='';paint()});
- $('mpImgClear').addEventListener('click',()=>{draft.img='';draft.pub=false;say('');paint()});
- $('mpPub').addEventListener('change',e=>{draft.pub=!!e.target.checked&&!!draft.img;paint()});
- $('mpBioPub').addEventListener('change',e=>{draft.bioPub=!!e.target.checked&&!!(draft.bio||'').trim();paint()});
- $('mpForm').addEventListener('submit',e=>{e.preventDefault&&e.preventDefault();setProfile(draft);load();say('保存しました',true)});
- document.addEventListener('view',e=>{if(e.detail==='mypage'){load();say('')}});
- document.addEventListener('profile:change',()=>{load()});
+ $('mpImgClear').addEventListener('click',()=>{draft.img='';say('');paint();commit()});
+ $('mpPub').addEventListener('change',e=>{draft.pub=!e.target.checked;paint();commit()});
+ $('mpBioPub').addEventListener('change',e=>{draft.bioPub=!e.target.checked;paint();commit()});
+ $('mpForm').addEventListener('submit',e=>{e.preventDefault&&e.preventDefault();commit()});   // 入力欄で Enter を押したとき
+ document.addEventListener('view',e=>{if(e.detail==='mypage'){load();say('')}else if(saveT)commit()});   // 入力の途中でほかの画面へ移っても、保存する
+ document.addEventListener('profile:change',()=>{if(!selfEv)load()});
  document.addEventListener('account:change',()=>{pull().then(()=>load())});
  load();pull()}
 
@@ -970,7 +1008,7 @@ const {handle,S,cur,save,statMax,statCur}=M['dice-core'];
 const {renderHelp}=M['help'];
 const {checkFumble}=M['san-meter'];
 const {configured,roomId,connect,send:netSend}=M['net'];
-const {displayName,fullName,avatarSpec,avatarNode,publicUid,fetchAvatars,setProfile,myId}=M['profile'];
+const {displayName,fullName,avatarSpec,avatarNode,publicUid,fetchAvatars,setProfile,myId,ownImg,canImage}=M['profile'];
 const {abyssEntry,firstEntry,startEvent,startSystem,startSelf,startTamper,selfSan,selfRoom,onRoll}=M['abyss'];
 const $=i=>document.getElementById(i);
 let key=null,nick='',roomLabel='',ak=null,sk=null;   // sk: 自分の記録の部屋のキー(SANコマンドがサイトのSANを動かす)   // ak: ABYSS 部屋のキー(完結編イベント用)
@@ -1001,7 +1039,7 @@ function render(){const box=$('clog');box.textContent='';const ms=msgs();
  ms.forEach(m=>{const mine=m.u===myId()||m.u===nick,plain=!m.c&&!!m.n;
   const d=document.createElement('div');d.className='msg'+(plain?' line '+(mine?'me':'them'):(mine?' me':''))+(m.c?' '+m.c:'');
   if(plain){
-   if(!mine)d.append(avatarNode(m.a,{uid:m.p,cls:'av-msg'}));
+   d.append(mine?avatarNode(avatarSpec(),{img:canImage()?ownImg():'',cls:'av-msg'}):avatarNode(m.a,{uid:m.p,cls:'av-msg'}));   // 自分は、いまのマイページのアイコン(変えたら過去の発言にも反映)。相手は発言に付いた指定+公開されている画像
    const col=document.createElement('div');col.className='bcol';
    if(!mine){const w=document.createElement('div');w.className='who';w.textContent=m.n;col.append(w)}
    const row=document.createElement('div');row.className='brow';

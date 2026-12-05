@@ -2,7 +2,7 @@ import {handle,S,cur,save,statMax,statCur} from './dice-core.js';
 import {renderHelp} from './help.js';
 import {checkFumble} from './san-meter.js';
 import {configured,roomId,connect,send as netSend} from './net.js';
-import {displayName,fullName,avatarSpec,avatarNode,publicUid,fetchAvatars,setProfile,myId} from './profile.js';
+import {displayName,fullName,avatarSpec,avatarNode,publicUid,fetchAvatars,setProfile,myId,ownImg,canImage} from './profile.js';
 import {abyssEntry,firstEntry,startEvent,startSystem,startSelf,startTamper,selfSan,selfRoom,onRoll} from './abyss.js';
 const $=i=>document.getElementById(i);
 let key=null,nick='',roomLabel='',ak=null,sk=null;   // sk: 自分の記録の部屋のキー(SANコマンドがサイトのSANを動かす)   // ak: ABYSS 部屋のキー(完結編イベント用)
@@ -33,7 +33,7 @@ function render(){const box=$('clog');box.textContent='';const ms=msgs();
  ms.forEach(m=>{const mine=m.u===myId()||m.u===nick,plain=!m.c&&!!m.n;
   const d=document.createElement('div');d.className='msg'+(plain?' line '+(mine?'me':'them'):(mine?' me':''))+(m.c?' '+m.c:'');
   if(plain){
-   if(!mine)d.append(avatarNode(m.a,{uid:m.p,cls:'av-msg'}));
+   d.append(mine?avatarNode(avatarSpec(),{img:canImage()?ownImg():'',cls:'av-msg'}):avatarNode(m.a,{uid:m.p,cls:'av-msg'}));   // 自分は、いまのマイページのアイコン(変えたら過去の発言にも反映)。相手は発言に付いた指定+公開されている画像
    const col=document.createElement('div');col.className='bcol';
    if(!mine){const w=document.createElement('div');w.className='who';w.textContent=m.n;col.append(w)}
    const row=document.createElement('div');row.className='brow';

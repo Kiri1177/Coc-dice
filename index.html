@@ -147,11 +147,34 @@
 <section class="view" data-view="mypage" hidden>
   <h1 class="title mp-title">マイページ</h1>
   <p class="sub">表示名・アイコン・自己紹介</p>
+  <div class="st-sec mp-acct" id="acct" hidden><h3>アカウント</h3>
+  <p class="small" id="acctStatus" aria-live="polite"></p>
+  <div id="acctOut">
+    <div class="acct-tabs"><button class="ghost" id="acctTabIn" type="button" aria-pressed="true">ログイン</button><button class="ghost" id="acctTabUp" type="button" aria-pressed="false">新規登録</button></div>
+    <form id="acctForm" novalidate>
+      <label>メールアドレス<input id="acctMail" type="email" name="email" autocomplete="email" inputmode="email" autocapitalize="off" spellcheck="false"></label>
+      <label>パスワード<input id="acctPass" type="password" name="password" autocomplete="current-password" minlength="6"></label>
+      <label id="acctNameRow" hidden>ユーザー名(20文字まで。ほかの人と重なれません)<input id="acctName" name="nickname" maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+      <button class="btn" id="acctGo" type="submit">ログイン</button>
+    </form>
+    <div class="acct-more"><button class="ghost" id="acctGoogle" type="button">Googleでログイン</button><button class="ghost" id="acctReset" type="button">パスワードを忘れた</button></div>
+  <div id="acctPastBox" hidden><p class="small muted">以前ログインしたアカウント(押すと、そのアカウントでログインします)</p><div class="acct-list" id="acctPast"></div></div>
+  </div>
+  <div id="acctIn" hidden>
+    <p class="small muted" id="acctEmail"></p>
+    <form id="acctRename" novalidate><label>ユーザー名<input id="acctNewName" maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false"></label><button class="ghost" id="acctRenameGo" type="submit">変更</button></form>
+    <button class="ghost" id="acctLogout" type="button">ログアウト</button>
+    <div id="acctSwitchBox" hidden><p class="small muted">別のアカウントに切り替える</p><div class="acct-list" id="acctSwitch"></div></div>
+  </div>
+  <p class="small" id="acctMsg" role="status" aria-live="polite"></p>
+</div>
+  <p class="muted small" id="mpAcct"></p>
   <div class="mp-card">
     <span class="av av-lg" id="mpAv"><i data-lucide="user"></i></span>
     <div class="mp-who"><b id="mpName"></b><p id="mpBioView"></p></div>
   </div>
   <p class="muted small" id="mpFull"></p>
+  <p class="muted small">変更すると、自動で保存されます。</p>
   <form class="mp-form" id="mpForm" novalidate>
     <label>表示名(20文字まで。ほかの人と同じ名前でも構いません)<input id="mpNameIn" maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
     <fieldset><legend>アイコン</legend>
@@ -160,16 +183,17 @@
     </fieldset>
     <fieldset id="mpImgBox"><legend>画像のアイコン</legend>
       <div class="mp-imgrow"><button class="ghost" id="mpImgPick" type="button">画像を選ぶ</button><input id="mpImgFile" type="file" accept="image/*" hidden><button class="ghost" id="mpImgClear" type="button">画像をやめる</button></div>
-      <label class="chk"><input type="checkbox" id="mpPub"> 画像のアイコンを、ほかの人にも見せる</label>
+      <label class="chk"><input type="checkbox" id="mpPub"> 画像のアイコンを非公開にする</label>
       <p class="muted small" id="mpImgNote"></p>
     </fieldset>
     <label>自己紹介(200文字まで)<textarea id="mpBio" rows="4" maxlength="200"></textarea></label>
-    <label class="chk"><input type="checkbox" id="mpBioPub"> 自己紹介を、ほかの人にも見せる</label>
-    <p class="muted small" id="mpBioNote"></p>
+    <div id="mpBioPubBox">
+      <label class="chk"><input type="checkbox" id="mpBioPub"> 自己紹介を非公開にする</label>
+      <p class="muted small" id="mpBioNote"></p>
+    </div>
     <small class="muted" id="mpCount"></small>
-    <div class="mp-save"><button class="btn" id="mpSave" type="submit">保存</button><span class="small" id="mpMsg" role="status" aria-live="polite"></span></div>
+    <span class="small" id="mpMsg" role="status" aria-live="polite"></span>
   </form>
-  <p class="muted small" id="mpAcct"></p>
 </section>
 
 <section class="view" data-view="recruit" hidden>
@@ -203,25 +227,6 @@
   <div class="mbox">
     <h2 id="stTitle">設定</h2>
     <div id="settingsBody"><!-- 設定項目はここに追加する -->
-      <div class="st-sec" id="acct" hidden><h3>アカウント</h3>
-        <p class="small" id="acctStatus" aria-live="polite"></p>
-        <div id="acctOut">
-          <div class="acct-tabs"><button class="ghost" id="acctTabIn" type="button" aria-pressed="true">ログイン</button><button class="ghost" id="acctTabUp" type="button" aria-pressed="false">新規登録</button></div>
-          <form id="acctForm" novalidate>
-            <label>メールアドレス<input id="acctMail" type="email" name="email" autocomplete="email" inputmode="email" autocapitalize="off" spellcheck="false"></label>
-            <label>パスワード<input id="acctPass" type="password" name="password" autocomplete="current-password" minlength="6"></label>
-            <label id="acctNameRow" hidden>ユーザー名(20文字まで。ほかの人と重なれません)<input id="acctName" name="nickname" maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
-            <button class="btn" id="acctGo" type="submit">ログイン</button>
-          </form>
-          <div class="acct-more"><button class="ghost" id="acctGoogle" type="button">Googleでログイン</button><button class="ghost" id="acctReset" type="button">パスワードを忘れた</button></div>
-        </div>
-        <div id="acctIn" hidden>
-          <p class="small muted" id="acctEmail"></p>
-          <form id="acctRename" novalidate><label>ユーザー名<input id="acctNewName" maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false"></label><button class="ghost" id="acctRenameGo" type="submit">変更</button></form>
-          <button class="ghost" id="acctLogout" type="button">ログアウト</button>
-        </div>
-        <p class="small" id="acctMsg" role="status" aria-live="polite"></p>
-      </div>
       <div class="st-sec"><h3>物語</h3><p class="muted small">隠された物語の進み具合を、最初の状態に戻します。SAN値や探索者シートなど、ほかのデータは消えません。</p><div id="storyHint" hidden><button class="ghost" id="hintBtn" type="button">物語のヒントを見る</button><ol class="small" id="hintList"></ol></div>
       <button class="ghost" id="storyReset" type="button">物語をリセット</button><p class="small" id="storyMsg" aria-live="polite"></p></div>
       <p class="muted">今後機能を追加予定です。</p>

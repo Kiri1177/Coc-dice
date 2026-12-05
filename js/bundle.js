@@ -326,7 +326,7 @@ function connect(id,onMsg,onState){let off=false,ref=null,conn=null,everOk=false
 
 // 1件送る。m.i(メッセージID)をそのままキーにするので、自分の送信が戻ってきても重複しない。時刻はサーバー時刻
 function send(id,m){return db().then(d=>{const v={n:String(m.n||'').slice(0,60),t:String(m.t||'').slice(0,500),ts:window.firebase.database.ServerValue.TIMESTAMP};
- if(m.u)v.u=String(m.u).slice(0,60);if(m.a)v.a=String(m.a).slice(0,40);if(m.r)v.r=String(m.r).slice(0,2000);return d.ref('rooms/'+id+'/'+m.i).set(v)})}
+ if(m.u)v.u=String(m.u).slice(0,60);if(m.a)v.a=String(m.a).slice(0,40);if(m.p)v.p=String(m.p).slice(0,40);if(m.r)v.r=String(m.r).slice(0,2000);return d.ref('rooms/'+id+'/'+m.i).set(v)})}
 
 return {configured,SDK,loadScript,firebaseApp,database,roomId,connect,send};})();
 M['auth']=(function(){
@@ -415,20 +415,26 @@ return {init};})();
 M['profile']=(function(){
 // マイページ: 表示名・アイコン・自己紹介。チャットとダイスツールの名前は「表示名(使っているキャラシの名前)」で出す。
 // 保存先は localStorage の coc_profile。ログイン中は、アカウント(users/<uid>/profile)にも保存して、別の端末へ引き継ぐ。
+// アイコンは「線画+色」か「画像」。画像は96×96に縮めて(数KB)、ログイン中だけ使える。ほかの人に見せるのは「公開」にしたときだけ(profiles/<uid>)。
 const {cur}=M['dice-core'];
 const {configured,database}=M['net'];
 const $=i=>document.getElementById(i);
-// アイコンは絵文字ではなく線画(Lucide)+色。ほかの人にも見えるよう、メッセージには「アイコン名:色」の短い文字だけを付ける
+// 線画のアイコンは絵文字ではなく Lucide。メッセージには「アイコン名:色」の短い文字だけを付ける
 const ICONS=['user','ghost','skull','eye','cat','moon','flame','book-open','key-round','flask-conical','feather','anchor'];
 const COLORS=['#c9a45c','#6fae9a','#b05a5a','#8fa3d8','#b78fd8','#c8c8c8'];
 const K='coc_profile';
-const DEF={name:'',icon:'user',color:COLORS[0],bio:''};
+const IMG_MAX=24000;   // 画像(データURL)の最大文字数。96px の WebP/JPEG なら、たいてい 3,000〜10,000 字
+const IMG_RE=/^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+\/=]+$/;
+const cleanImg=s=>typeof s==='string'&&s.length<=IMG_MAX&&IMG_RE.test(s)?s:'';   // 受け取った画像は、これを通ったものだけ画面に出す
+const UID_RE=/^[A-Za-z0-9]{10,40}$/;
+const DEF={name:'',icon:'user',color:COLORS[0],bio:'',img:'',pub:false,bioPub:false};
 let P={...DEF};
 try{const r=JSON.parse(localStorage.getItem(K)||'null');if(r&&typeof r==='object')P={...DEF,...clean(r)}}catch(e){}
 function clean(r){const o={};
  if(typeof r.name==='string')o.name=r.name.normalize('NFKC').trim().slice(0,20);
  if(ICONS.includes(r.icon))o.icon=r.icon;if(COLORS.includes(r.color))o.color=r.color;
- if(typeof r.bio==='string')o.bio=r.bio.trim().slice(0,200);return o}
+ if(typeof r.bio==='string')o.bio=r.bio.trim().slice(0,200);
+ if('img' in r)o.img=cleanImg(r.img);if('pub' in r)o.pub=r.pub===true;if('bioPub' in r)o.bioPub=r.bioPub===true;return o}
 const save=()=>{try{localStorage.setItem(K,JSON.stringify(P))}catch(e){}};
 const acct=()=>{try{return JSON.parse(localStorage.getItem('coc_account')||'null')}catch(e){return null}};
 const legacyNick=()=>{try{return localStorage.getItem('coc_nick')||''}catch(e){return''}};
@@ -440,10 +446,26 @@ function displayName(){const a=acct();return P.name||(a&&a.name)||legacyNick()||
 const charLabel=()=>{const c=cur();return c?c.name:'KP'};
 const fullName=()=>displayName()+'('+charLabel()+')';
 const avatarSpec=()=>P.icon+':'+P.color;
+const ownImg=()=>P.img;
 // 届いたアイコンの指定は、許可した名前と色だけを通す(それ以外は既定)
 function parseAvatar(a){const [i,c]=String(a||'').split(':');return{icon:ICONS.includes(i)?i:'user',color:COLORS.includes(c)?c:COLORS[0]}}
 // 「自分のメッセージ」の判定に使う目印。ログイン中はアカウントのuid、そうでなければ端末ごとのランダムな値(表示名が同じ別の人と混ざらない)
 function myId(){const a=acct();if(a&&a.uid)return a.uid;try{let d=localStorage.getItem('coc_dev');if(!d){d='d'+Date.now().toString(36)+Math.random().toString(36).slice(2,10);localStorage.setItem('coc_dev',d)}return d}catch(e){return'd0'}}
+// ほかの人に画像を見せられるのは、ログイン中で、画像があり、「公開」にしているときだけ。そのときだけ、メッセージに自分のuidを付ける
+const publicUid=()=>{const a=acct();return a&&a.uid&&P.pub&&P.img&&configured()?a.uid:''};
+const canImage=()=>{const a=acct();return !!(a&&a.uid&&configured())};
+
+// ---- 画像のアイコン: 正方形に切り抜いて 96×96 に縮め、WebP(だめならJPEG)で数KBにする ----
+async function compressIcon(file){
+ if(!file||!/^image\//.test(file.type||''))throw new Error('画像ファイルを選んでください');
+ if(file.size>8*1024*1024)throw new Error('画像が大きすぎます(8MBまで)');
+ const bmp=await createImageBitmap(file);
+ const side=Math.min(bmp.width,bmp.height),sx=Math.floor((bmp.width-side)/2),sy=Math.floor((bmp.height-side)/2);
+ const cv=document.createElement('canvas');cv.width=96;cv.height=96;const ctx=cv.getContext('2d');ctx.drawImage(bmp,sx,sy,side,side,0,0,96,96);
+ if(bmp.close)bmp.close();
+ for(const type of ['image/webp','image/jpeg'])for(const q of [0.85,0.7,0.55,0.4]){
+  const u=cv.toDataURL(type,q);if(cleanImg(u))return u}
+ throw new Error('画像を小さくできませんでした。別の画像を選んでください')}
 
 function setProfile(p){P={...P,...clean(p)};save();
  if('name' in p){try{localStorage.setItem('coc_nick',P.name)}catch(e){}}   // 以前のチャットの表示名(coc_nick)も同じにしておく(空にしたとき、古い名前が残らないように)
@@ -452,42 +474,76 @@ function setProfile(p){P={...P,...clean(p)};save();
 // ---- アカウントとの同期(ログイン中だけ。サーバーにあればそちらを使う。無ければ、いまの内容を送る) ----
 let lastUid=null;
 try{lastUid=localStorage.getItem('coc_profile_uid')||null}catch(e){}
-async function push(){const a=acct();if(!a||!a.uid||!configured())return;try{const d=await database();await d.ref('users/'+a.uid+'/profile').set({name:P.name,icon:P.icon,color:P.color,bio:P.bio})}catch(e){}}
+async function push(){const a=acct();if(!a||!a.uid||!configured())return;
+ try{const d=await database();await d.ref('users/'+a.uid+'/profile').set({name:P.name,icon:P.icon,color:P.color,bio:P.bio,img:P.img,pub:P.pub,bioPub:P.bioPub});
+  const pubNode={};if(P.pub&&P.img)pubNode.img=P.img;if(P.bioPub&&P.bio)pubNode.bio=P.bio;   // 公開にしたものだけ、ほかの人が読める場所に置く(画像・自己紹介を別々に選べる)。両方やめたら消す
+  await d.ref('profiles/'+a.uid).set(Object.keys(pubNode).length?pubNode:null)}catch(e){}}
 async function pull(){const a=acct();if(!a||!a.uid||!configured())return;
  if(lastUid&&lastUid!==a.uid){P={...DEF};save()}   // 別のアカウントに切り替えたら、前のアカウントの内容を持ち込まない
  lastUid=a.uid;try{localStorage.setItem('coc_profile_uid',a.uid)}catch(e){}
  try{const d=await database();const v=(await d.ref('users/'+a.uid+'/profile').once('value')).val();
   if(v&&typeof v==='object'){P={...DEF,...clean(v)};save();document.dispatchEvent(new CustomEvent('profile:change'))}
-  else if(P.name||P.bio||P.icon!==DEF.icon||P.color!==DEF.color)push()}catch(e){}}
+  else if(P.name||P.bio||P.img||P.icon!==DEF.icon||P.color!==DEF.color)push()}catch(e){}}
+
+// ---- ほかの人の画像(公開されているものだけ)。uid ごとに1回だけ読んで覚える ----
+const AV=new Map();   // uid -> 画像(データURL)。'' は「画像なし」
+const peekAvatar=uid=>AV.has(uid)?AV.get(uid):undefined;
+async function fetchAvatars(uids){if(!configured())return;
+ const todo=[...new Set(uids)].filter(u=>typeof u==='string'&&UID_RE.test(u)&&!AV.has(u)).slice(0,20);   // uidの形でないものは読まない(変なパスを読ませない)
+ if(!todo.length)return;todo.forEach(u=>AV.set(u,''));   // 読み込み中の印(二重に読まない)
+ try{const d=await database();let any=false;
+  await Promise.all(todo.map(async u=>{try{const v=cleanImg((await d.ref('profiles/'+u+'/img').once('value')).val());if(v){AV.set(u,v);any=true}}catch(e){}}));
+  if(any)document.dispatchEvent(new CustomEvent('avatar:loaded'))}catch(e){}}
+
+// ---- アイコンの部品(チャット・ダイスツール・マイページで共通) ----
+const mk=(tag,cls)=>{const e=document.createElement(tag);if(cls)e.className=cls;return e};
+// opt: {img: 自分の画像, uid: 相手のuid(公開されている画像を使う), big: 大きいサイズ}
+function avatarNode(spec,opt={}){const {icon,color}=parseAvatar(spec);const s=mk('span','av'+(opt.big?' av-lg':'')+(opt.cls?' '+opt.cls:''));s.style.color=color;
+ const img=cleanImg(opt.img)||(opt.uid&&UID_RE.test(opt.uid)?peekAvatar(opt.uid):'');
+ if(img){const i=mk('img','av-img');i.src=img;i.alt='';i.setAttribute('loading','lazy');s.append(i);s.dataset.img='1'}
+ else{const i=mk('i');i.setAttribute('data-lucide',icon);s.append(i)}
+ return s}
+const avatarEl=avatarNode;
+const redraw=()=>{if(window.lucide&&window.lucide.createIcons)window.lucide.createIcons()};
 
 // ---- マイページの画面 ----
-const mk=(tag,cls)=>{const e=document.createElement(tag);if(cls)e.className=cls;return e};
-function avatarEl(spec,big){const {icon,color}=parseAvatar(spec);const s=mk('span','av'+(big?' av-lg':''));s.style.color=color;const i=mk('i');i.setAttribute('data-lucide',icon);s.append(i);return s}
-const redraw=()=>{if(window.lucide&&window.lucide.createIcons)window.lucide.createIcons()};
 let draft={...P};   // 画面で編集中の内容(「保存」で確定)
-function paint(){const nm=(draft.name||'').trim(),shown=nm||displayName();
- const av=$('mpAv');av.textContent='';av.append(avatarEl(draft.icon+':'+draft.color,true).firstChild);av.style.color=draft.color;
+function paint(){const nm=(draft.name||'').trim(),shown=nm||displayName(),can=canImage();
+ const av=$('mpAv');av.textContent='';av.style.color=draft.color;
+ const node=avatarNode(draft.icon+':'+draft.color,{img:draft.img});av.append(node.firstChild);
  $('mpName').textContent=shown;$('mpBioView').textContent=draft.bio||'(自己紹介は、まだありません)';
  $('mpFull').textContent='チャットとダイスには「'+shown+'('+charLabel()+')」と表示されます。カッコの中は、ダイスツールで選んでいる探索者(選んでいなければ KP)です。';
  $('mpCount').textContent=(draft.bio||'').length+' / 200';
- [...$('mpIcons').children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===draft.icon?'true':'false'));
+ [...$('mpIcons').children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===draft.icon&&!draft.img?'true':'false'));
  [...$('mpColors').children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===draft.color?'true':'false'));
+ $('mpBioPub').disabled=!can||!(draft.bio||'').trim();$('mpBioPub').checked=!!draft.bioPub&&!!(draft.bio||'').trim();
+ $('mpBioNote').textContent=!can?'自己紹介を公開するには、ログインが必要です。いまは、自分だけが見られます。':!(draft.bio||'').trim()?'自己紹介を書くと、公開するかどうかを選べます。':draft.bioPub?'公開中: ほかの人が読める場所に置かれます(保存すると反映されます)。ほかの人が見られる画面は、これから追加します。':'いまは非公開です。自分だけが見られます。';
+ $('mpImgPick').disabled=!can;$('mpImgClear').disabled=!draft.img;$('mpPub').disabled=!can||!draft.img;$('mpPub').checked=!!draft.pub&&!!draft.img;
+ $('mpImgNote').textContent=!can?'画像のアイコンは、ログインすると使えます(ほかの人に見せるために、アカウントが必要です)。':!draft.img?'画像を選ぶと、自分の画面のプレビューが画像になります。':draft.pub?'公開中: ほかの人のチャットに、この画像が表示されます(保存すると反映されます)。':'いまは非公開です。ほかの人には、選んだ線画のアイコンが表示されます。見せたいときは、下のチェックをオンにしてください。';
  const a=acct();$('mpAcct').textContent=a&&a.name?'ログイン中: '+a.name+'(この内容は、アカウントにも保存されます)':'未ログインです。設定の「アカウント」からログインすると、別の端末でも同じ内容を使えます。';
  redraw()}
 function load(){draft={...P};$('mpNameIn').value=P.name;$('mpBio').value=P.bio;paint()}
+const say=(m,ok)=>{const e=$('mpMsg');e.textContent=m;e.dataset.ok=ok?'1':''};
 function init(){
  const ic=$('mpIcons'),co=$('mpColors');
- ICONS.forEach(v=>{const b=mk('button','ghost mp-ic');b.type='button';b.dataset.v=v;b.setAttribute('aria-label','アイコン: '+v);const i=mk('i');i.setAttribute('data-lucide',v);b.append(i);b.addEventListener('click',()=>{draft.icon=v;paint()});ic.append(b)});
+ ICONS.forEach(v=>{const b=mk('button','ghost mp-ic');b.type='button';b.dataset.v=v;b.setAttribute('aria-label','アイコン: '+v);const i=mk('i');i.setAttribute('data-lucide',v);b.append(i);b.addEventListener('click',()=>{draft.icon=v;draft.img='';draft.pub=false;paint()});ic.append(b)});   // 線画を選ぶと、画像はやめる
  COLORS.forEach(v=>{const b=mk('button','mp-co');b.type='button';b.dataset.v=v;b.style.background=v;b.setAttribute('aria-label','色 '+v);b.addEventListener('click',()=>{draft.color=v;paint()});co.append(b)});
  $('mpNameIn').addEventListener('input',e=>{draft.name=e.target.value.slice(0,20);paint()});
- $('mpBio').addEventListener('input',e=>{draft.bio=e.target.value.slice(0,200);paint()});
- $('mpForm').addEventListener('submit',e=>{e.preventDefault&&e.preventDefault();setProfile(draft);load();const m=$('mpMsg');m.textContent='保存しました';m.dataset.ok='1'});
- document.addEventListener('view',e=>{if(e.detail==='mypage'){load();$('mpMsg').textContent=''}});
+ $('mpBio').addEventListener('input',e=>{draft.bio=e.target.value.slice(0,200);if(!draft.bio.trim())draft.bioPub=false;paint()});
+ $('mpImgPick').addEventListener('click',()=>$('mpImgFile').click());
+ $('mpImgFile').addEventListener('change',async e=>{const f=e.target.files&&e.target.files[0];if(!f)return;say('画像を処理中…');
+  try{draft.img=await compressIcon(f);say('画像を選びました。「保存」で確定します',true)}catch(err){say(err&&err.message?err.message:'画像を読み込めませんでした')}
+  e.target.value='';paint()});
+ $('mpImgClear').addEventListener('click',()=>{draft.img='';draft.pub=false;say('');paint()});
+ $('mpPub').addEventListener('change',e=>{draft.pub=!!e.target.checked&&!!draft.img;paint()});
+ $('mpBioPub').addEventListener('change',e=>{draft.bioPub=!!e.target.checked&&!!(draft.bio||'').trim();paint()});
+ $('mpForm').addEventListener('submit',e=>{e.preventDefault&&e.preventDefault();setProfile(draft);load();say('保存しました',true)});
+ document.addEventListener('view',e=>{if(e.detail==='mypage'){load();say('')}});
  document.addEventListener('profile:change',()=>{load()});
  document.addEventListener('account:change',()=>{pull().then(()=>load())});
  load();pull()}
 
-return {ICONS,COLORS,profile,displayName,charLabel,fullName,avatarSpec,parseAvatar,myId,setProfile,avatarEl,init};})();
+return {ICONS,COLORS,cleanImg,profile,displayName,charLabel,fullName,avatarSpec,ownImg,parseAvatar,myId,publicUid,canImage,compressIcon,setProfile,peekAvatar,fetchAvatars,avatarNode,avatarEl,init};})();
 M['abyss']=(function(){
 // SAN値連動の隠しギミック「ABYSS」: ヒント(SAN35以下) / 1回目の突入演出 / 機密観測アーカイブ / 2回目の突入(完結編チャットイベント)
 const {getSan,getFx,resetSan,setSan,editSan,burst}=M['san-meter'];
@@ -873,12 +929,12 @@ M['dice-view']=(function(){
 const {handle,S,cur,save,statMax,statCur}=M['dice-core'];
 const {renderHelp}=M['help'];
 const {checkFumble}=M['san-meter'];
-const {fullName,avatarSpec,parseAvatar}=M['profile'];
+const {fullName,avatarSpec,avatarNode,ownImg}=M['profile'];
 const $=i=>document.getElementById(i);
 const AB=['STR','CON','POW','DEX','APP','SIZ','INT','EDU'];
 // 自分の入力には、チャットと同じ「アイコン 表示名(探索者の名前)」を付ける
 function add(cls,t,who){const d=document.createElement('div');d.className='msg '+cls;d.textContent=t;
- if(who){const w=document.createElement('div');w.className='who';w.textContent=who;const p=parseAvatar(avatarSpec()),av=document.createElement('span'),ic=document.createElement('i');av.className='av av-sm';av.style.color=p.color;ic.setAttribute('data-lucide',p.icon);av.append(ic);w.prepend(av);d.prepend(w)}
+ if(who){const w=document.createElement('div');w.className='who';w.textContent=who;w.prepend(avatarNode(avatarSpec(),{img:ownImg(),cls:'av-sm'}));d.prepend(w)}
  $('dlog').append(d);$('dlog').scrollTop=1e9;if(who&&window.lucide&&window.lucide.createIcons)window.lucide.createIcons()}
 function fillPc(){const s=$('dpc');s.textContent='';s.add(new Option('指定なし',-1));S.lib.forEach((c,i)=>s.add(new Option(c.name,i)));s.value=S.active}
 function stat(){const b=$('dstat'),c=cur();b.textContent='';if(!c){b.textContent='探索者を選ぶか、「登録」で駒出力を貼ると使えます';return}
@@ -914,7 +970,7 @@ const {handle,S,cur,save,statMax,statCur}=M['dice-core'];
 const {renderHelp}=M['help'];
 const {checkFumble}=M['san-meter'];
 const {configured,roomId,connect,send:netSend}=M['net'];
-const {displayName,fullName,avatarSpec,parseAvatar,setProfile,myId}=M['profile'];
+const {displayName,fullName,avatarSpec,avatarNode,publicUid,fetchAvatars,setProfile,myId}=M['profile'];
 const {abyssEntry,firstEntry,startEvent,startSystem,startSelf,startTamper,selfSan,selfRoom,onRoll}=M['abyss'];
 const $=i=>document.getElementById(i);
 let key=null,nick='',roomLabel='',ak=null,sk=null;   // sk: 自分の記録の部屋のキー(SANコマンドがサイトのSANを動かす)   // ak: ABYSS 部屋のキー(完結編イベント用)
@@ -930,19 +986,37 @@ async function startShare(k,spec){stopShare();if(!configured())return;const ver=
  netOff=connect(id,m=>mergeIn(k,m),st=>{if(ver===netVer)setNet(st)})}
 // 届いたメッセージを、この端末の保存に取り込む(IDで重複を防ぎ、サーバー時刻の順に並べる)
 function mergeIn(k,m){const a=msgsOf(k),j=a.findIndex(x=>x.i===m.i);
- if(j>=0){if(a[j].ts===m.ts)return;a[j].ts=m.ts}else a.push({u:m.u||'',n:m.n,t:m.t,r:m.r||'',a:m.a||'',i:m.i,ts:m.ts});
+ if(j>=0){if(a[j].ts===m.ts)return;a[j].ts=m.ts}else a.push({u:m.u||'',n:m.n,t:m.t,r:m.r||'',a:m.a||'',p:m.p||'',i:m.i,ts:m.ts});
  a.sort((x,y)=>(x.ts||0)-(y.ts||0));
  try{localStorage.setItem('coc_chat_'+k,JSON.stringify(a.slice(-300)))}catch(e){}if(key===k)render()}
 function msgs(){return msgsOf(key)}
 function msgsOf(k){try{return JSON.parse(localStorage.getItem('coc_chat_'+k)||'[]')}catch(e){return[]}}
 function putTo(k,m){const a=msgsOf(k);a.push(m);try{localStorage.setItem('coc_chat_'+k,JSON.stringify(a.slice(-300)))}catch(e){}if(key===k)render()}
-function put(m){m={...m,a:avatarSpec(),i:uid(),ts:Date.now()};putTo(key,m);if(netId&&netKey===key)netSend(netId,m).catch(()=>setNet('err'))}   // 共有中の部屋なら、相手にも送る(物語の演出の発言は putTo で直接書くので、共有されない)
+function put(m){const pu=publicUid();m={...m,a:avatarSpec(),...(pu?{p:pu}:{}),i:uid(),ts:Date.now()};putTo(key,m);if(netId&&netKey===key)netSend(netId,m).catch(()=>setNet('err'))}   // 共有中の部屋なら、相手にも送る(物語の演出の発言は putTo で直接書くので、共有されない)
 function myName(){return fullName()}   // 表示名(使っている探索者の名前。選んでいなければ KP)
-function render(){const box=$('clog');box.textContent='';msgs().forEach(m=>{const d=document.createElement('div');d.className='msg'+(m.u===myId()||m.u===nick?' me':'')+(m.c?' '+m.c:'');
- const t=document.createElement('div');t.textContent=m.t;if(m.n){const w=document.createElement('div');w.className='who';w.textContent=m.n;
-  if(m.a){const p=parseAvatar(m.a),av=document.createElement('span'),ic=document.createElement('i');av.className='av av-sm';av.style.color=p.color;ic.setAttribute('data-lucide',p.icon);av.append(ic);w.prepend(av)}
-  d.append(w)}d.append(t);
- if(m.r){const r=document.createElement('div');r.className='res';r.textContent=m.r;d.append(r)}box.append(d)});box.scrollTop=1e9;if(window.lucide&&window.lucide.createIcons)window.lucide.createIcons()}
+function hhmm(ts){const d=new Date(ts);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')}
+// LINE風: 相手のメッセージは「左にアイコン・上に名前・吹き出し・横に時刻」、自分のは右寄せの吹き出し。演出・システムのメッセージ(c付き)は従来の枠
+function render(){const box=$('clog');box.textContent='';const ms=msgs();
+ fetchAvatars(ms.map(m=>m.p).filter(Boolean));   // 公開されている相手の画像を、まとめて取りに行く(読み込めたら描き直す)
+ ms.forEach(m=>{const mine=m.u===myId()||m.u===nick,plain=!m.c&&!!m.n;
+  const d=document.createElement('div');d.className='msg'+(plain?' line '+(mine?'me':'them'):(mine?' me':''))+(m.c?' '+m.c:'');
+  if(plain){
+   if(!mine)d.append(avatarNode(m.a,{uid:m.p,cls:'av-msg'}));
+   const col=document.createElement('div');col.className='bcol';
+   if(!mine){const w=document.createElement('div');w.className='who';w.textContent=m.n;col.append(w)}
+   const row=document.createElement('div');row.className='brow';
+   const bub=document.createElement('div');bub.className='bub';bub.textContent=m.t;
+   if(m.r){const r=document.createElement('div');r.className='res';r.textContent=m.r;bub.append(r)}
+   row.append(bub);
+   if(typeof m.ts==='number'){const tm=document.createElement('small');tm.className='time';tm.textContent=hhmm(m.ts);row.append(tm)}
+   col.append(row);d.append(col)
+  }else{
+   const t=document.createElement('div');t.textContent=m.t;
+   if(m.n){const w=document.createElement('div');w.className='who';w.textContent=m.n;d.append(w)}d.append(t);
+   if(m.r){const r=document.createElement('div');r.className='res';r.textContent=m.r;d.append(r)}
+  }
+  box.append(d)});
+ box.scrollTop=1e9;if(window.lucide&&window.lucide.createIcons)window.lucide.createIcons()}
 function enter(k,label,spec){nick=($('nick').value.trim()||displayName()).slice(0,20);if(nick!==displayName())setProfile({name:nick});try{localStorage.setItem('coc_nick',nick)}catch(e){}key=k;roomLabel=label;
  $('gate').hidden=true;$('chat-layout').hidden=false;$('roomLabel').textContent=label;render();side();if(spec)startShare(k,spec);else stopShare()}
 function side(){const sel=$('pc');sel.textContent='';const o0=new Option('キャラなし / KP',-1);sel.add(o0);S.lib.forEach((c,i)=>sel.add(new Option(c.name,i)));sel.value=S.active;vit();skills()}
@@ -978,7 +1052,7 @@ function rebuildRooms(map){Object.keys(map).forEach(name=>{const k='p:'+hash(nam
  const e=document.getElementById('ctyp');if(e)e.hidden=true}
 document.addEventListener('abyss:reset',()=>rebuildRooms({ABYSS:[],SYSTEM:[]}));
 document.addEventListener('abyss:rooms',e=>rebuildRooms((e&&e.detail)||{}));
-function init(){renderHelp($('helpChat'),{use,run});{const dn=displayName();$('nick').value=dn==='名無し'?'':dn}document.addEventListener('profile:change',()=>{const dn=displayName();$('nick').value=dn==='名無し'?'':dn});
+function init(){renderHelp($('helpChat'),{use,run});{const dn=displayName();$('nick').value=dn==='名無し'?'':dn}document.addEventListener('avatar:loaded',()=>{if(key)render()});document.addEventListener('profile:change',()=>{const dn=displayName();$('nick').value=dn==='名無し'?'':dn});
  $('goPrivate').addEventListener('click',()=>{const n=$('rname').value.trim(),p=$('rpass').value;if(!n||!p){alert('ルーム名とパスワードを入力してください');return}
   const ab=abyssEntry(n,p);$('rname').value='';$('rpass').value='';   // 入力欄は空に戻す(ブラウザの保存・自動入力の対象にしない)
   if(ab==='first'){firstEntry();return}   // 初回の「ABYSS」は、演出を経て隠しページへ

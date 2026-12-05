@@ -1,12 +1,12 @@
 import {handle,S,cur,save,statMax,statCur} from './dice-core.js';
 import {renderHelp} from './help.js';
 import {checkFumble} from './san-meter.js';
-import {fullName,avatarSpec,parseAvatar} from './profile.js';
+import {fullName,avatarSpec,avatarNode,ownImg} from './profile.js';
 const $=i=>document.getElementById(i);
 const AB=['STR','CON','POW','DEX','APP','SIZ','INT','EDU'];
 // 自分の入力には、チャットと同じ「アイコン 表示名(探索者の名前)」を付ける
 function add(cls,t,who){const d=document.createElement('div');d.className='msg '+cls;d.textContent=t;
- if(who){const w=document.createElement('div');w.className='who';w.textContent=who;const p=parseAvatar(avatarSpec()),av=document.createElement('span'),ic=document.createElement('i');av.className='av av-sm';av.style.color=p.color;ic.setAttribute('data-lucide',p.icon);av.append(ic);w.prepend(av);d.prepend(w)}
+ if(who){const w=document.createElement('div');w.className='who';w.textContent=who;w.prepend(avatarNode(avatarSpec(),{img:ownImg(),cls:'av-sm'}));d.prepend(w)}
  $('dlog').append(d);$('dlog').scrollTop=1e9;if(who&&window.lucide&&window.lucide.createIcons)window.lucide.createIcons()}
 function fillPc(){const s=$('dpc');s.textContent='';s.add(new Option('指定なし',-1));S.lib.forEach((c,i)=>s.add(new Option(c.name,i)));s.value=S.active}
 function stat(){const b=$('dstat'),c=cur();b.textContent='';if(!c){b.textContent='探索者を選ぶか、「登録」で駒出力を貼ると使えます';return}

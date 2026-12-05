@@ -32,4 +32,4 @@ export function connect(id,onMsg,onState){let off=false,ref=null,conn=null,everO
 
 // 1件送る。m.i(メッセージID)をそのままキーにするので、自分の送信が戻ってきても重複しない。時刻はサーバー時刻
 export function send(id,m){return db().then(d=>{const v={n:String(m.n||'').slice(0,60),t:String(m.t||'').slice(0,500),ts:window.firebase.database.ServerValue.TIMESTAMP};
- if(m.u)v.u=String(m.u).slice(0,60);if(m.a)v.a=String(m.a).slice(0,40);if(m.r)v.r=String(m.r).slice(0,2000);return d.ref('rooms/'+id+'/'+m.i).set(v)})}
+ if(m.u)v.u=String(m.u).slice(0,60);if(m.a)v.a=String(m.a).slice(0,40);if(m.p)v.p=String(m.p).slice(0,40);if(m.r)v.r=String(m.r).slice(0,2000);return d.ref('rooms/'+id+'/'+m.i).set(v)})}

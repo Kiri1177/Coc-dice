@@ -158,7 +158,14 @@
       <div class="mp-icons" id="mpIcons" role="group" aria-label="アイコンを選ぶ"></div>
       <div class="mp-colors" id="mpColors" role="group" aria-label="色を選ぶ"></div>
     </fieldset>
+    <fieldset id="mpImgBox"><legend>画像のアイコン</legend>
+      <div class="mp-imgrow"><button class="ghost" id="mpImgPick" type="button">画像を選ぶ</button><input id="mpImgFile" type="file" accept="image/*" hidden><button class="ghost" id="mpImgClear" type="button">画像をやめる</button></div>
+      <label class="chk"><input type="checkbox" id="mpPub"> 画像のアイコンを、ほかの人にも見せる</label>
+      <p class="muted small" id="mpImgNote"></p>
+    </fieldset>
     <label>自己紹介(200文字まで)<textarea id="mpBio" rows="4" maxlength="200"></textarea></label>
+    <label class="chk"><input type="checkbox" id="mpBioPub"> 自己紹介を、ほかの人にも見せる</label>
+    <p class="muted small" id="mpBioNote"></p>
     <small class="muted" id="mpCount"></small>
     <div class="mp-save"><button class="btn" id="mpSave" type="submit">保存</button><span class="small" id="mpMsg" role="status" aria-live="polite"></span></div>
   </form>

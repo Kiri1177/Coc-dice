@@ -59,16 +59,34 @@ export function setProfile(p){P={...P,...clean(p)};save();
 // ---- アカウントとの同期(ログイン中だけ。サーバーにあればそちらを使う。無ければ、いまの内容を送る) ----
 let lastUid=null;
 try{lastUid=localStorage.getItem('coc_profile_uid')||null}catch(e){}
-async function push(){const a=acct();if(!a||!a.uid||!configured())return;
- try{const d=await database();await d.ref('users/'+a.uid+'/profile').set({name:P.name,icon:P.icon,color:P.color,bio:P.bio,img:P.img,pub:P.pub,bioPub:P.bioPub});
-  const pubNode={};if(P.pub&&P.img)pubNode.img=P.img;if(P.bioPub&&P.bio)pubNode.bio=P.bio;   // 公開にしたものだけ、ほかの人が読める場所に置く(画像・自己紹介を別々に選べる)。両方やめたら消す
-  await d.ref('profiles/'+a.uid).set(Object.keys(pubNode).length?pubNode:null)}catch(e){}}
+let pubStatus='',pushSeq=0;   // pubStatus: 公開の場所(profiles/<uid>)に画像が実際に置かれたか。'ok'=読み戻して確認できた / 'err'=置けなかった / ''=公開しない・まだ
+const isDenied=e=>!!e&&(e.code==='PERMISSION_DENIED'||/permission_denied/i.test(String(e.message||'')));
+async function push(){const a=acct();if(!a||!a.uid||!configured())return;const seq=++pushSeq;
+ const own={name:P.name,icon:P.icon,color:P.color,bio:P.bio,img:P.img,pub:P.pub,bioPub:P.bioPub};
+ const pubNode={};if(P.pub&&P.img)pubNode.img=P.img;if(P.bioPub&&P.bio)pubNode.bio=P.bio;   // 公開にしたものだけ、ほかの人が読める場所に置く(画像・自己紹介を別々に選べる)。両方やめたら消す
+ let failed=false,denied=false,pub='';
+ try{const d=await database();
+  // 自分用の保存と、公開の場所への書き込みは、別々に試す(片方が失敗しても、もう片方は止めない)。失敗は握りつぶさず、画面に知らせる
+  try{await d.ref('users/'+a.uid+'/profile').set(own)}catch(e){failed=true;denied=denied||isDenied(e)}
+  try{await d.ref('profiles/'+a.uid).set(Object.keys(pubNode).length?pubNode:null);
+   if(pubNode.img){const back=(await d.ref('profiles/'+a.uid+'/img').once('value')).val();pub=back===pubNode.img?'ok':'err';if(pub==='err')failed=true}}   // 書いただけで安心せず、読み戻して確かめる
+  catch(e){failed=true;denied=denied||isDenied(e);if(pubNode.img)pub='err'}
+ }catch(e){failed=true}
+ if(seq!==pushSeq)return;   // もっと新しい保存が走っていたら、古い結果は出さない
+ pubStatus=pub;document.dispatchEvent(new CustomEvent('profile:sync',{detail:{failed,denied,pub}}))}
 async function pull(){const a=acct();if(!a||!a.uid||!configured())return;
  if(lastUid&&lastUid!==a.uid){P={...DEF};save()}   // 別のアカウントに切り替えたら、前のアカウントの内容を持ち込まない
  lastUid=a.uid;try{localStorage.setItem('coc_profile_uid',a.uid)}catch(e){}
  try{const d=await database();const v=(await d.ref('users/'+a.uid+'/profile').once('value')).val();
+  let needPush=false;
   if(v&&typeof v==='object'){P={...DEF,...clean(v)};save();document.dispatchEvent(new CustomEvent('profile:change'))}
-  else if(P.name||P.bio||P.img||P.icon!==DEF.icon||P.color!==DEF.color)push()}catch(e){}}
+  else if(P.name||P.bio||P.img||P.icon!==DEF.icon||P.color!==DEF.color)needPush=true;
+  // 「初めは公開」にしたときの移行(ユーザー指示)。以前の版は初めが非公開だったので、保存済みの非公開は「選んだ」のではなく初期値のままの可能性が高い。
+  // 端末ごと・アカウントごとに1回だけ、公開に直す。そのあとに自分で選んだ「非公開」は、そのまま守る。印が付けられないとき(保存できない設定)は、毎回やり直さないよう何もしない
+  const mk='coc_pubdef_'+a.uid;let marked=false,done=false;
+  try{done=localStorage.getItem(mk)==='1';if(!done){localStorage.setItem(mk,'1');marked=localStorage.getItem(mk)==='1'}}catch(e){}
+  if(marked&&(!P.pub||!P.bioPub)){P={...P,pub:true,bioPub:true};save();document.dispatchEvent(new CustomEvent('profile:change'));needPush=true}
+  if(needPush)push()}catch(e){}}
 
 // ---- ほかの人の画像(公開されているものだけ)。uid ごとに1回だけ読んで覚える ----
 const AV=new Map();   // uid -> {v: 画像(データURL。'' は画像なし), t: 取得時刻}。相手が画像を変えた・公開したときに気づけるよう、一定時間たったら読み直す
@@ -107,7 +125,7 @@ function paint(){const nm=(draft.name||'').trim(),shown=nm||displayName(),can=ca
  $('mpBioPub').disabled=!can||!bioOk;$('mpBioPub').checked=!(can&&bioOk&&draft.bioPub);   // チェック=非公開(使えないときは、実際に非公開なのでチェック済みで見せる)
  $('mpBioNote').textContent=!can?'自己紹介を公開するには、ログインが必要です。いまは、自分だけが見られます。':!bioOk?'自己紹介を書くと、公開・非公開を選べます。':draft.bioPub?'公開中: ほかの人が読める場所に置かれます。見せたくないときは、上のチェックをオンにしてください。ほかの人が見られる画面は、これから追加します。':'非公開にしています。自分だけが見られます。';
  $('mpImgPick').disabled=!can;$('mpImgClear').disabled=!draft.img;$('mpPub').disabled=!can||!draft.img;$('mpPub').checked=!(can&&draft.img&&draft.pub);
- $('mpImgNote').textContent=!can?'画像のアイコンは、ログインすると使えます(ほかの人に見せるために、アカウントが必要です)。':!draft.img?'画像を選ぶと、自分の画面のプレビューが画像になります。':draft.pub?'公開中: ほかの人のチャットに、この画像が表示されます。見せたくないときは、上のチェックをオンにしてください。':'非公開にしています。ほかの人には、選んだ線画のアイコンが表示されます。';
+ $('mpImgNote').textContent=!can?'画像のアイコンは、ログインすると使えます(ほかの人に見せるために、アカウントが必要です)。':!draft.img?'画像を選ぶと、自分の画面のプレビューが画像になります。':draft.pub?'公開中: ほかの人のチャットに、この画像が表示されます。見せたくないときは、上のチェックをオンにしてください。'+(pubStatus==='ok'?'(サーバーに置かれたことを確認しました)':pubStatus==='err'?'(ただし、サーバーへの公開に失敗しています。上の通知を確認してください)':''):'非公開にしています。ほかの人の画面では、この画像ではなく、線画のアイコンになります。画像を見せたいときは、上の「非公開にする」のチェックをオフにしてください。';
  const a=acct();$('mpAcct').textContent=!configured()?'':a&&a.name?'この内容は、アカウントにも保存されます(別の端末でも同じ内容を使えます)。':'上の「アカウント」でログインすると、画像のアイコンと自己紹介の公開が使えるようになります。別の端末でも同じ内容を使えます。';
  redraw()}
 function load(){draft={...P};$('mpNameIn').value=P.name;$('mpBio').value=P.bio;paint()}
@@ -139,5 +157,8 @@ export function init(){
  $('mpForm').addEventListener('submit',e=>{e.preventDefault&&e.preventDefault();commit()});   // 入力欄で Enter を押したとき
  document.addEventListener('view',e=>{if(e.detail==='mypage'){load();say('')}else if(saveT)commit()});   // 入力の途中でほかの画面へ移っても、保存する
  document.addEventListener('profile:change',()=>{if(!selfEv)load()});
+ document.addEventListener('profile:sync',e=>{const d=e.detail||{};paint();
+  if(d.denied)say('アカウントへの保存が拒否されました。Firebaseの「ルール」に、最新の firebase-rules.json を貼って「公開」してください。');
+  else if(d.failed)say('アカウントへの保存・公開に失敗しました。通信を確認して、もう一度お試しください。')});
  document.addEventListener('account:change',()=>{pull().then(()=>load())});
  load();pull()}

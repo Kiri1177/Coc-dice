@@ -876,9 +876,41 @@ function init(){S.ends=(S.ends||[]).filter(n=>ENDS[n]);   // 廃止した結末(
  document.addEventListener('keydown',e=>{if(e.key!=='Escape')return;if(!$('abModal').hidden)closeFile();else if(busy&&skip)skip()})}   // 演出中のEscで、演出を飛ばして次へ(初回=アーカイブ / 再ビルド=SAN復元して戻る)
 
 return {accountName,selfRoom,isUnlocked,abyssEntry,startSelf,selfSan,startTamper,firstEntry,startEvent,onRoll,jumpTo,startSystem,resetStory,init};})();
+M['sheet-calc']=(function(){
+// 探索者シートの自動計算(画面に依存しない純粋な計算。tests/sheet.js で単体テストする)
+const n=v=>+v||0;
+const tot=k=>k.tot!=null?k.tot:n(k.init)+n(k.job)+n(k.int)+n(k.grow)+n(k.other);
+// ダメージボーナス・ビルド(STR+SIZ から)
+function dbBuild(six,sum){
+ if(six){const t=sum<=12?'-1D6':sum<=16?'-1D4':sum<=24?'±0':sum<=32?'+1D4':sum<=40?'+1D6':'+'+(1+Math.ceil((sum-40)/16))+'D6';return{db:t,build:null}}
+ if(sum<=64)return{db:'-2',build:-2};if(sum<=84)return{db:'-1',build:-1};if(sum<=124)return{db:'0',build:0};
+ if(sum<=164)return{db:'+1D4',build:1};if(sum<=204)return{db:'+1D6',build:2};
+ const k=Math.floor((sum-205)/80);return{db:'+'+(2+k)+'D6',build:3+k}}
+// 7版の移動率(能力値と年齢から)
+function mov7(a,age){const S=n(a.STR),D=n(a.DEX),Z=n(a.SIZ);let m=S<Z&&D<Z?7:S>Z&&D>Z?9:8,adj=0;
+ const y=parseInt(String(age==null?'':age).normalize('NFKC'),10);if(y>=40)adj=-Math.min(5,Math.floor(y/10)-3);return{mov:m+adj,base:m,adj}}
+function calc(s){const a=s.ab||{},six=s.ver===6,my=(s.skills||[]).find(k=>k.n==='クトゥルフ神話'),sum=n(a.STR)+n(a.SIZ),d=dbBuild(six,sum);
+ const hpMax=six?Math.ceil((n(a.CON)+n(a.SIZ))/2):Math.floor((n(a.CON)+n(a.SIZ))/10);
+ const r={hpMax,mpMax:six?n(a.POW):Math.floor(n(a.POW)/5),sanInit:six?n(a.POW)*5:n(a.POW),sanMax:99-(my?tot(my):0),
+  idea:six?n(a.INT)*5:n(a.INT),know:six?n(a.EDU)*5:n(a.EDU),luck:six?n(a.POW)*5:null,db:d.db,build:d.build,
+  jobP:six?n(a.EDU)*20:n(a.EDU)*4,intP:six?n(a.INT)*10:n(a.INT)*2,
+  jobUsed:(s.skills||[]).reduce((x,k)=>x+n(k.job),0),intUsed:(s.skills||[]).reduce((x,k)=>x+n(k.int),0)};
+ if(!six){const m=mov7(a,s.basic&&s.basic.age);r.mov=m.mov;r.movAdj=m.adj}
+ return r}
+// 保存済み・取り込んだシートで、いまの値が計算結果と同じなら「自動」とみなす(違う=手で決めた値なので、勝手に上書きしない)
+function guessAuto(s){const c=calc(s);return{hp:n(s.hp.max)===c.hpMax,mp:n(s.mp.max)===c.mpMax,san:n(s.san.max)===c.sanMax}}
+// 能力値などを変えたあとに、「自動」の項目の【上限だけ】を計算し直す。現在値には触らない(能力値を変えても、いまのHP・MP・SANはそのままにしたい人が多いため。ユーザー指示)
+function applyAuto(s){const c=calc(s),au=s.auto||{};
+ if(au.hp)s.hp.max=c.hpMax;if(au.mp)s.mp.max=c.mpMax;if(au.san)s.san.max=c.sanMax;
+ return c}
+// 「現在のHP・MP・SANを上限にする」ボタン。HP・MPは上限まで。SANは、上限(99−神話)ではなく、POWから決まる初期値まで(上限を超えない)
+function fillCurrent(s){const c=calc(s);s.hp.cur=n(s.hp.max);s.mp.cur=n(s.mp.max);s.san.cur=Math.min(c.sanInit,n(s.san.max))}
+
+return {tot,dbBuild,mov7,calc,guessAuto,applyAuto,fillCurrent};})();
 M['sheets']=(function(){
 // 探索者シート: 作成・編集・ココフォリア連携・ダイス/チャットへの反映
 const {S,save:saveDice}=M['dice-core'];
+const {tot,calc,guessAuto,applyAuto,fillCurrent}=M['sheet-calc'];
 const KEY='coc_sheets',AB=['STR','CON','POW','DEX','APP','SIZ','INT','EDU'],$=i=>document.getElementById(i);
 const SK={
 6:{戦闘:"回避:@d|キック:25|組み付き:25|こぶし(パンチ):50|頭突き:10|投擲:25|マーシャルアーツ:1|拳銃:20|サブマシンガン:15|ショットガン:30|マシンガン:15|ライフル:25",
@@ -898,17 +930,14 @@ let sheets=[],ed=null,timer=null;
 function load(){try{sheets=JSON.parse(localStorage.getItem(KEY)||'[]')}catch(e){sheets=[]}sheets.forEach(fix);if(ed){const n=sheets.find(x=>x.id===ed.id);if(n)ed=n}}
 function store(){try{localStorage.setItem(KEY,JSON.stringify(sheets))}catch(e){alert('保存できませんでした(容量不足の可能性)')}}
 function mkSkills(v){return Object.entries(SK[v]).flatMap(([cat,t])=>t.split('|').map(x=>{const [n,i]=x.split(':'),a=i[0]==='@';return{n,cat,init:a?0:+i,job:0,int:0,grow:0,other:0,tot:null,auto:a?i.slice(1):''}}))}
-function fix(s){if(s.skills.some(k=>!k.cat)){const m={};Object.entries(SK[s.ver]).forEach(([c,t])=>t.split('|').forEach(x=>m[x.split(':')[0]]=c));s.skills.forEach(k=>{if(!k.cat)k.cat=m[k.n]||'その他'})}}
-function mk(v){const ab={};AB.forEach(k=>ab[k]=0);const s={id:'s'+Date.now().toString(36)+Math.random().toString(36).slice(2,5),ver:v,basic:{name:'',job:'',age:'',sex:'',origin:'',school:'',url:''},ab,hp:{cur:0,max:0,min:0},mp:{cur:0,max:0,min:0},san:{cur:0,max:99,min:0},luck:0,skills:mkSkills(v),weapons:[],items:[],spells:[],bg:{history:'',memo:''}};return s}
-const tot=k=>k.tot!=null?k.tot:(+k.init||0)+(+k.job||0)+(+k.int||0)+(+k.grow||0)+(+k.other||0);
+function fix(s){if(!s.auto)s.auto=guessAuto(s);   // 保存済みのシートは、いまの値が計算結果と同じものだけ「自動」にする(手で決めた値を勝手に上書きしない)
+ if(s.skills.some(k=>!k.cat)){const m={};Object.entries(SK[s.ver]).forEach(([c,t])=>t.split('|').forEach(x=>m[x.split(':')[0]]=c));s.skills.forEach(k=>{if(!k.cat)k.cat=m[k.n]||'その他'})}}
+function mk(v){const ab={};AB.forEach(k=>ab[k]=0);const s={id:'s'+Date.now().toString(36)+Math.random().toString(36).slice(2,5),ver:v,basic:{name:'',job:'',age:'',sex:'',origin:'',school:'',url:''},ab,hp:{cur:0,max:0,min:0},mp:{cur:0,max:0,min:0},san:{cur:0,max:99,min:0},luck:0,auto:{hp:true,mp:true,san:true},skills:mkSkills(v),weapons:[],items:[],spells:[],bg:{history:'',memo:''}};return s}
 function autoInit(s){const d=+s.ab.DEX||0,e=+s.ab.EDU||0;s.skills.forEach(k=>{if(k.auto==='d')k.init=s.ver===6?d*2:Math.floor(d/2);if(k.auto==='l')k.init=s.ver===6?e*5:e})}
 const r=(n,m,a)=>{let x=a||0;for(let i=0;i<n;i++)x+=1+Math.floor(Math.random()*m);return x};
 const FORM={6:{STR:'3D6',CON:'3D6',POW:'3D6',DEX:'3D6',APP:'3D6',SIZ:'2D6+6',INT:'2D6+6',EDU:'3D6+3'},7:{STR:'3D6×5',CON:'3D6×5',POW:'3D6×5',DEX:'3D6×5',APP:'3D6×5',SIZ:'(2D6+6)×5',INT:'(2D6+6)×5',EDU:'(2D6+6)×5',luck:'3D6×5'}};
 const SPEC={6:{STR:[3,6,0,1],CON:[3,6,0,1],POW:[3,6,0,1],DEX:[3,6,0,1],APP:[3,6,0,1],SIZ:[2,6,6,1],INT:[2,6,6,1],EDU:[3,6,3,1]},7:{STR:[3,6,0,5],CON:[3,6,0,5],POW:[3,6,0,5],DEX:[3,6,0,5],APP:[3,6,0,5],SIZ:[2,6,6,5],INT:[2,6,6,5],EDU:[2,6,6,5],luck:[3,6,0,5]}};
-let lastLog='';
-function bulk(s){const L=[];Object.entries(SPEC[s.ver]).forEach(([k,[n,m,add,mul]])=>{const d=[];for(let i=0;i<n;i++)d.push(1+Math.floor(Math.random()*m));const v=(d.reduce((a,b)=>a+b,0)+add)*mul;if(k==='luck')s.luck=v;else s.ab[k]=v;L.push(`${k==='luck'?'幸運':k} ${FORM[s.ver][k]} [${d.join(',')}] → ${v}`)});autoInit(s);return L.join(' / ')}
-function derive(s){const a=s.ab,six=s.ver===6,my=s.skills.find(k=>k.n==='クトゥルフ神話');
- s.hp.max=s.hp.cur=six?Math.ceil((a.CON+a.SIZ)/2):Math.floor((a.CON+a.SIZ)/10);s.mp.max=s.mp.cur=six?a.POW:Math.floor(a.POW/5);s.san.cur=six?a.POW*5:a.POW;s.san.max=99-(my?tot(my):0);autoInit(s)}
+function bulk(s){Object.entries(SPEC[s.ver]).forEach(([k,[n,m,add,mul]])=>{let sum=0;for(let i=0;i<n;i++)sum+=1+Math.floor(Math.random()*m);const v=(sum+add)*mul;if(k==='luck')s.luck=v;else s.ab[k]=v});autoInit(s)}   // 振った結果のログは出さない(ユーザー指示)
 // ---- ダイス/チャットとの連携 ----
 function toSkills(s){const m={},six=s.ver===6;AB.forEach(k=>m[k+'×5']=six?s.ab[k]*5:s.ab[k]);s.skills.forEach(k=>{if(k.n)m[nk(k.n)]=tot(k)});if(s.ver===7)m['幸運']=s.luck;m['正気度']=s.san.cur;return m}
 function syncToDice(){load();const act=S.lib[S.active];
@@ -928,7 +957,7 @@ function fromCoco(txt,ver){let o;try{o=JSON.parse(txt)}catch(e){return null}cons
  (d.status||[]).forEach(x=>{let l=String(x.label).normalize('NFKC').toUpperCase();if(l==='正気度'||l==='SAN値')l='SAN';const t=l==='HP'?s.hp:l==='MP'?s.mp:l==='SAN'?s.san:null;if(t){t.cur=+x.value||0;t.max=x.max!==''&&x.max!=null?+x.max:t.cur}});
  cmd.split(/\r?\n/).forEach(l=>{const m=l.trim().match(/^CCB?<=(\d+)\s*【(.+?)】/i);if(!m)return;const n=nk(m[2]),v=+m[1];if(/×5$/.test(n)||n==='正気度')return;if(n==='幸運'){s.luck=v;return}
   const f=s.skills.find(k=>nk(k.n)===n);if(f)f.tot=v;else s.skills.push({n:m[2],cat:'その他',init:0,job:0,int:0,grow:0,other:0,tot:v,auto:''})});
- return s}
+ s.auto=guessAuto(s);return s}
 // ---- 画面 ----
 const SECS=[['basic','基本情報'],['ab','能力値'],['skill','技能一覧'],['weapon','武器・戦闘'],['item','所持品'],['spell','魔導書・呪文・AF'],['bg','経歴・メモ']];
 const inp=(p,v,n,c)=>`<input data-p="${p}" ${n?'data-n type="number"':''} value="${esc(v)}"${c?` class="${c}"`:''}>`;
@@ -936,15 +965,23 @@ const fld=(l,h)=>`<label>${l}${h}</label>`;
 function table(key,heads,cols,sel){const s=ed;return `<div class="tw"><table><thead><tr>${heads.map(h=>`<th>${h}</th>`).join('')}<th></th></tr></thead><tbody>${s[key].map((x,i)=>`<tr>${cols.map(c=>`<td>${c==='kind'?`<select data-p="${key}.${i}.kind">${['魔導書','呪文','AF','その他'].map(o=>`<option${x.kind===o?' selected':''}>${o}</option>`).join('')}</select>`:inp(`${key}.${i}.${c}`,x[c],c==='qty')}</td>`).join('')}<td><button class="ghost" data-del="${key}.${i}" aria-label="行を削除">×</button></td></tr>`).join('')}</tbody></table></div><button class="ghost" data-add="${key}">行を追加</button>`}
 function cats(){const s=ed,hd=[['技能',''],['初期','初期値'],['職業','職業技能P'],['興味','興味技能P'],['成長','成長'],['他','その他'],['合計','合計']];
  return CATS.map(c=>{const rows=s.skills.map((k,i)=>[k,i]).filter(([k])=>k.cat===c);
-  return `<div class="cat"><h4>${c==='その他'?'その他の技能':c+'技能'}</h4><table><thead><tr>${hd.map(([l,t])=>`<th title="${t}">${l}</th>`).join('')}<th></th></tr></thead><tbody>${rows.map(([k,i])=>`<tr data-n="${esc(k.n)}" data-i="${i}"><td>${inp(`skills.${i}.n`,k.n)}</td>${['init','job','int','grow','other'].map(f=>`<td>${inp(`skills.${i}.${f}`,k[f],1)}</td>`).join('')}<td><input data-p="skills.${i}.tot" data-n type="number" value="${tot(k)}"></td><td><button class="ghost" data-del="skills.${i}" aria-label="行を削除">×</button></td></tr>`).join('')}</tbody></table><button class="ghost" data-add="skills:${c}">行を追加</button></div>`}).join('')}
+  return `<div class="cat"><h4>${c==='その他'?'その他の技能':c+'技能'}</h4><table><thead><tr>${hd.map(([l,t])=>`<th title="${t}">${l}</th>`).join('')}<th></th></tr></thead><tbody>${rows.map(([k,i])=>`<tr data-n="${esc(k.n)}" data-i="${i}"><td>${k.n?`<span class="skn">${esc(k.n)}</span>`:inp(`skills.${i}.n`,k.n)}</td>${[['init','初期'],['job','職業'],['int','興味'],['grow','成長'],['other','他']].map(([f,l])=>`<td data-l="${l}">${inp(`skills.${i}.${f}`,k[f],1)}</td>`).join('')}<td data-l="合計"><input data-p="skills.${i}.tot" data-n type="number" value="${tot(k)}"></td><td><button class="ghost" data-del="skills.${i}" aria-label="行を削除">×</button></td></tr>`).join('')}</tbody></table><button class="ghost" data-add="skills:${c}">行を追加</button></div>`}).join('')}
+function calcHtml(){const s=ed,c=calc(s),six=s.ver===6;
+ const it=[['アイデア',c.idea],['知識',c.know]];if(six)it.push(['幸運',c.luck]);it.push(['ダメージボーナス',c.db]);if(!six){it.push(['ビルド',c.build]);it.push(['MOV',c.mov+(c.movAdj?`(年齢${c.movAdj})`:'')])}
+ const pt=(l,u,t)=>`<span${u>t?' class="over"':''}>${l} <b>${u}</b> / ${t}(残り ${t-u})</span>`;
+ return `<div class="calc">${it.map(([l,v])=>`<span class="ci"><small>${l}</small><b>${esc(v)}</b></span>`).join('')}</div><p class="pts">${pt('職業技能P',c.jobUsed,c.jobP)}${pt('興味技能P',c.intUsed,c.intP)}</p>${six?'':'<p class="muted small">7版の職業技能Pは、職業で式が違います。ここは標準の「EDU×4」の目安です。</p>'}`}
+// 「自動」の項目を計算し直して、画面の数字だけを書き換える(入力中の欄は作り直さない)
+function autoSync(){applyAuto(ed);['hp','mp','san'].forEach(k=>['cur','max'].forEach(f=>{const el=document.querySelector(`[data-p="${k}.${f}"]`);if(el&&+el.value!==+ed[k][f])el.value=ed[k][f]}));const c=$('calc');if(c)c.innerHTML=calcHtml()}
 function form(){const s=ed,b=s.basic,six=s.ver===6;const bl=[['name','名前'],['job','職業'],['age','年齢'],['sex','性別'],['origin','出身'],['school','学校・学位'],['url','キャラ保管所URL']];
- const st=(l,k)=>`<tr><th>${l}</th><td>${inp(k+'.cur',s[k].cur,1)}</td><td>${inp(k+'.max',s[k].max,1)}</td><td>${inp(k+'.min',s[k].min,1)}</td></tr>`;
+ const st=(l,k)=>{const au=!!(s.auto&&s.auto[k]),mx=inp(k+'.max',s[k].max,1);return `<tr><th>${l}</th><td>${inp(k+'.cur',s[k].cur,1)}</td><td>${au?mx.replace('<input ','<input readonly '):mx}</td><td>${inp(k+'.min',s[k].min,1)}</td><td><input type="checkbox" data-auto="${k}"${au?' checked':''} aria-label="${l}の上限を能力値から自動で計算する"></td></tr>`};
  return `<h2>${esc(b.name||'名無し')}<small class="muted"> ${s.ver}版</small></h2>
 <section id="sec-basic"><h3>基本情報</h3><div class="f">${bl.map(([k,l])=>fld(l,inp('basic.'+k,b[k])).replace('<label>','<label>')).join('')}</div></section>
 <section id="sec-ab"><h3>能力値</h3><div class="f4">${AB.map(k=>fld(k+` <small class="muted">${FORM[s.ver][k]}</small>`,inp('ab.'+k,s.ab[k],1))).join('')}${six?'':fld(`幸運 <small class="muted">${FORM[7].luck}</small>`,inp('luck',s.luck,1))}</div>
-<div class="tb2"><button class="ghost" data-act="bulk">一括振り</button><button class="ghost" data-act="derive">HP・MP・SANを初期値に</button></div>
-<p id="rolllog" class="muted small">${esc(lastLog)}</p>
-<div class="tw"><table><thead><tr><th></th><th>現在</th><th>上限</th><th>下限</th></tr></thead><tbody>${st('HP','hp')}${st('MP','mp')}${st('SAN','san')}</tbody></table></div></section>
+<div class="tb2"><button class="ghost" data-act="bulk">一括振り</button></div>
+<div class="tw stg"><table><thead><tr><th></th><th>現在</th><th>上限</th><th>下限</th><th>自動</th></tr></thead><tbody>${st('HP','hp')}${st('MP','mp')}${st('SAN','san')}</tbody></table></div>
+<div class="tb2"><button class="ghost" data-act="fill">現在のHP・MP・SANを上限にする</button></div>
+<p class="muted small">「自動」にチェックがあると、能力値を変えたとき、<b>上限だけ</b>が自動で計算されます。現在値は変わりません。上限を書くのが面倒なときは、上のボタンで、現在値をそろえられます(SANだけは、上限ではなく、POWから決まる初期値になります。上限は 99−クトゥルフ神話)。</p>
+<div id="calc">${calcHtml()}</div></section>
 <section id="sec-skill"><h3>技能一覧</h3><input id="skfilter" placeholder="技能を絞り込む" aria-label="技能絞り込み"><div class="cats">${cats()}</div></section>
 <section id="sec-weapon"><h3>武器・戦闘</h3>${table('weapons',['名前','技能','ダメージ','射程','回数','装弾','備考'],['n','skill','dmg','range','hits','ammo','note'])}</section>
 <section id="sec-item"><h3>所持品</h3>${table('items',['名前','数','備考'],['n','qty','note'])}</section>
@@ -957,7 +994,7 @@ function renderForm(){const y=$('sheet-pane').scrollTop;$('sheet-form').innerHTM
 function list(){pull();const g=$('sgrid');g.textContent='';if(!sheets.length){g.textContent='探索者はまだいません。新規作成か、ココフォリアの駒のインポートから始めてください。'}
  sheets.forEach(s=>{const c=document.createElement('a');c.className='card';c.href='#sheets';const h=document.createElement('h2');h.textContent=s.basic.name||'名無し';const p=document.createElement('p');p.textContent=`${s.ver}版 / ${s.basic.job||'職業未設定'} / HP ${s.hp.cur} MP ${s.mp.cur} SAN ${s.san.cur}`;c.append(h,p);c.addEventListener('click',e=>{e.preventDefault();open_(s.id)});g.append(c)})}
 function clearOut(){$('outmsg').textContent='';$('outbox').hidden=true}
-function open_(id){lastLog='';ed=sheets.find(s=>s.id===id);if(!ed)return;$('sheet-list').hidden=true;$('sheet-layout').hidden=false;clearOut();renderForm();if(window.lucide)lucide.createIcons()}
+function open_(id){ed=sheets.find(s=>s.id===id);if(!ed)return;$('sheet-list').hidden=true;$('sheet-layout').hidden=false;clearOut();renderForm();if(window.lucide)lucide.createIcons()}
 function back(){clearOut();ed=null;$('sheet-layout').hidden=true;$('sheet-list').hidden=false;list()}
 function create(s){sheets.push(s);store();syncToDice();open_(s.id)}
 function init(){load();
@@ -970,12 +1007,13 @@ function init(){load();
   $('impta').value='';m.textContent='';create(s)}));
  const pane=$('sheet-pane');
  pane.addEventListener('input',e=>{const t=e.target;if(t.id==='skfilter'){const q=t.value.trim().toUpperCase();document.querySelectorAll('.cats tbody tr').forEach(tr=>{tr.hidden=!!q&&!tr.dataset.n.toUpperCase().includes(q)});return}
-  const p=t.dataset.p;if(!p||!ed)return;let v=t.value;if(t.hasAttribute('data-n'))v=v===''?0:+v;setP(ed,p,v);
+  const p=t.dataset.p;if(!p||!ed)return;let v=t.value;if(t.hasAttribute('data-n'))v=v===''?0:+v;setP(ed,p,v);if(/^skills\.\d+\.n$/.test(p)){const tr=t.closest('tr');if(tr)tr.dataset.n=String(v)}
   const m=p.match(/^skills\.(\d+)\.(init|job|int|grow|other)$/);if(m){ed.skills[+m[1]].tot=null;t.closest('tr').querySelector('[data-p$=".tot"]').value=tot(ed.skills[+m[1]])}
   if(/^ab\.(DEX|EDU)$/.test(p)){autoInit(ed);document.querySelectorAll('.cats tbody tr').forEach(tr=>{const i=+tr.dataset.i,k=ed.skills[i];if(k&&k.auto){const el=tr.querySelector(`[data-p="skills.${i}.init"]`);el.value=k.init;if(k.tot==null)tr.querySelector('[data-p$=".tot"]').value=tot(k)}})}
-  dirty()});
+  autoSync();dirty()});
+ pane.addEventListener('change',e=>{const t=e.target,k=t.dataset&&t.dataset.auto;if(!k||!ed)return;ed.auto=ed.auto||{};ed.auto[k]=!!t.checked;if(t.checked)applyAuto(ed);dirty();renderForm()});   // 「自動」のチェック
  pane.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||!ed)return;
-  if(b.dataset.act==='bulk'){lastLog=bulk(ed);dirty();renderForm()}else if(b.dataset.act==='derive'){derive(ed);dirty();renderForm()}
+  if(b.dataset.act==='bulk'){bulk(ed);applyAuto(ed);dirty();renderForm()}else if(b.dataset.act==='fill'){fillCurrent(ed);dirty();renderForm()}
   else if(b.dataset.add){const [k,c]=b.dataset.add.split(':');ed[k].push(rowNew[k](c));dirty();renderForm()}
   else if(b.dataset.del){const [k,i]=b.dataset.del.split('.');ed[k].splice(+i,1);dirty();renderForm()}
   else if(b.dataset.act==='list'){store();syncToDice();back()}

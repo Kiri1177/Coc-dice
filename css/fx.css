@@ -274,6 +274,19 @@ body.fx-off .rd .b,body.fx-off .rd:hover .b{animation:none;filter:none}
 .mp-form label.chk{display:flex;align-items:center;gap:10px;margin:0;padding:4px 0;font-size:14px;line-height:1.5;color:var(--text);cursor:pointer}
 .mp-form label.chk input[type=checkbox]{flex:none;box-sizing:border-box;width:18px;min-width:18px;height:18px;margin:0;padding:0;border:0;background:none;accent-color:var(--accent);cursor:pointer}
 .mp-form label.chk input[type=checkbox]:disabled{cursor:default}
+/* スマホ: ボタンを連打するとページが拡大されてしまう(ダブルタップ拡大)のを止める。
+   ダブルタップ拡大だけを止める指定で、指で広げる拡大・スクロールはそのまま。
+   ※ body/html には付けない(style.css の注意書き: 右パネルのスクロールが効かなくなった前例)。操作する部品だけに付ける */
+button,a,summary,label,select,input,textarea{touch-action:manipulation}
+button{-webkit-user-select:none;user-select:none}
+/* キャラクターシート: ステータスの自動計算の表示 / 技能の置き方(いあきゃら風: 能力値→ステータス→副能力値→ポイント→分類ごとの技能) */
+.stg input[type=checkbox]{width:18px;min-width:0;height:18px;padding:0;margin:0;border:0;background:none;accent-color:var(--accent);cursor:pointer}   /* 全体の input{width:100%;padding...} と td input{min-width:64px} を打ち消す */
+.stg input[readonly]{opacity:.6;cursor:default}
+.calc{display:flex;flex-wrap:wrap;gap:8px 20px;margin:12px 0 6px}.calc .ci{display:flex;flex-direction:column;min-width:56px}.calc small{color:var(--muted);font-size:11px;line-height:1.4}.calc b{font-weight:500;font-size:16px;color:var(--accent)}
+.pts{display:flex;flex-wrap:wrap;gap:2px 20px;margin:6px 0;font-size:13px;color:var(--muted)}.pts b{color:var(--text);font-weight:500}.pts .over,.pts .over b{color:#e0b341}
+.cats{grid-template-columns:repeat(auto-fit,minmax(min(400px,100%),1fr))}   /* 画面が400pxより狭いときも、はみ出して横に動かないように(広い画面は今までどおり) */
+.cat tr[hidden]{display:none}   /* 絞り込みで隠した行。スマホで tr を grid にすると hidden が負けるため */
+.cat .skn{display:block;font-size:13px;line-height:1.35;overflow-wrap:anywhere}   /* 技能名は文字で表示(変更する欄は無い)。長い名前は折り返す */
 @media (max-width:760px){
  body{font-size:15px;line-height:1.75}
  main{padding-top:50px}
@@ -299,6 +312,15 @@ body.fx-off .rd .b,body.fx-off .rd:hover .b{animation:none;filter:none}
  .mp-form{gap:10px}.mp-form fieldset{padding:8px 10px}
  .mp-icons{grid-template-columns:repeat(6,1fr)}.mp-ic{height:40px}
  .mp-form label.chk{min-height:40px;padding:0}.mp-form label.chk input[type=checkbox]{width:20px;min-width:20px;height:20px}
+ /* 入力欄を押すと勝手に拡大される(iPhoneは、入力欄の文字が16px未満だと自動で拡大する)のを止める。本文は15px・シートの数値欄は13pxだったので、スマホだけ入力欄を16pxにする。ただしキャラクターシートの編集画面(#sheet-pane)は、ユーザー指示で元の大きさのまま(その代わり、iPhoneではシートの入力欄を押すと拡大される) */
+ input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=color]):not(#sheet-pane *),select:not(#sheet-pane *),textarea:not(#sheet-pane *){font-size:16px!important}
+ /* 技能の行を2段に: 上=技能名(全幅。見切れない) / 下=初期・職業・興味・成長・他・合計。横に動かさずに、1画面に収める */
+ .cat table,.cat tbody{display:block;width:100%}.cat thead{display:none}
+ .cat tr{display:grid;grid-template-columns:repeat(6,minmax(0,1fr)) 32px;gap:2px 4px;padding:6px 0;border-bottom:1px solid var(--line)}
+ .cat td{display:block;width:auto!important;min-width:0;padding:0}
+ .cat td:first-child{grid-column:1/-1}
+ .cat td[data-l]::before{content:attr(data-l);display:block;font-size:10px;line-height:1.3;color:var(--muted)}
+ .cat td:last-child{align-self:end}
 }
 
 /* 保存の通知: 画面下に小さく出て、自動で消える(スマホで、ページ下の保存ボタンが見えなかったため自動保存にした) */

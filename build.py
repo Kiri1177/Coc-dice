@@ -1,6 +1,6 @@
 # js/*.js (ES Modules) を file:// でも動く単体スクリプト js/bundle.js にまとめる。編集後は `python3 build.py`
 import re
-ORDER=['config','help','dice-core','san-meter','net','auth','profile','abyss','sheets','dice-view','chat','recruit','scenarios','san','intro','app']
+ORDER=['config','help','dice-core','san-meter','net','auth','profile','abyss','sheet-calc','sheets','dice-view','chat','recruit','scenarios','san','intro','app']
 out=["(function(){","var M={};"]
 for n in ORDER:
     s=open(f'js/{n}.js',encoding='utf-8').read()

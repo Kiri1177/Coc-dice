@@ -119,13 +119,16 @@ function paint(){const nm=(draft.name||'').trim(),shown=nm||displayName(),can=ca
  $('mpFull').textContent='チャットとダイスには「'+shown+'('+charLabel()+')」と表示されます。カッコの中は、ダイスツールで選んでいる探索者(選んでいなければ KP)です。';
  $('mpCount').textContent=(draft.bio||'').length+' / 200';
  [...$('mpIcons').children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===draft.icon&&!draft.img?'true':'false'));
+ // 自分の画像は、線画のアイコンと同じ枠の最後のタイル。選ぶとサムネイルが出て、選択中の枠が付く(別の線画を選べば、画像はやめる)
+ { const t=$('mpImgPick'),th=$('mpThumb');t.hidden=!can;t.setAttribute('aria-pressed',draft.img?'true':'false');t.dataset.has=draft.img?'1':'';
+   if(draft.img){if(th._s!==draft.img){th._s=draft.img;th.src=draft.img}th.hidden=false}else{th.hidden=true;th._s=''} }
  [...$('mpColors').children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===draft.color?'true':'false'));
- $('mpImgBox').hidden=!can;$('mpBioPubBox').hidden=!can;   // ログインが必要な項目(画像のアイコン・自己紹介の公開)は、ログインしてから出す
+ $('mpImgBox').hidden=!(can&&draft.img);$('mpBioPubBox').hidden=!can;   // ログインが必要な項目(画像のアイコン・自己紹介の公開)は、ログインしてから出す。画像の公開の切り替えは、画像を選んだときだけ
  const bioOk=!!(draft.bio||'').trim();
  $('mpBioPub').disabled=!can||!bioOk;$('mpBioPub').checked=!(can&&bioOk&&draft.bioPub);   // チェック=非公開(使えないときは、実際に非公開なのでチェック済みで見せる)
  $('mpBioNote').textContent=!can?'自己紹介を公開するには、ログインが必要です。いまは、自分だけが見られます。':!bioOk?'自己紹介を書くと、公開・非公開を選べます。':draft.bioPub?'公開中: ほかの人が読める場所に置かれます。見せたくないときは、上のチェックをオンにしてください。ほかの人が見られる画面は、これから追加します。':'非公開にしています。自分だけが見られます。';
- $('mpImgPick').disabled=!can;$('mpImgClear').disabled=!draft.img;$('mpPub').disabled=!can||!draft.img;$('mpPub').checked=!(can&&draft.img&&draft.pub);
- $('mpImgNote').textContent=!can?'画像のアイコンは、ログインすると使えます(ほかの人に見せるために、アカウントが必要です)。':!draft.img?'画像を選ぶと、自分の画面のプレビューが画像になります。':draft.pub?'公開中: ほかの人のチャットに、この画像が表示されます。見せたくないときは、上のチェックをオンにしてください。'+(pubStatus==='ok'?'(サーバーに置かれたことを確認しました)':pubStatus==='err'?'(ただし、サーバーへの公開に失敗しています。上の通知を確認してください)':''):'非公開にしています。ほかの人の画面では、この画像ではなく、線画のアイコンになります。画像を見せたいときは、上の「非公開にする」のチェックをオフにしてください。';
+ $('mpPub').disabled=!can||!draft.img;$('mpPub').checked=!(can&&draft.img&&draft.pub);
+ $('mpImgNote').textContent=!can||!draft.img?'':draft.pub?'公開中: ほかの人のチャットに、この画像が表示されます。見せたくないときは、上の「非公開にする」のチェックをオンにしてください。画像をやめるときは、線画のアイコンを選びます。'+(pubStatus==='ok'?'(サーバーに置かれたことを確認しました)':pubStatus==='err'?'(ただし、サーバーへの公開に失敗しています。上の通知を確認してください)':''):'非公開にしています。ほかの人の画面では、この画像ではなく、線画のアイコンになります。画像を見せたいときは、上の「非公開にする」のチェックをオフにしてください。画像をやめるときは、線画のアイコンを選びます。';
  const a=acct();$('mpAcct').textContent=!configured()?'':a&&a.name?'この内容は、アカウントにも保存されます(別の端末でも同じ内容を使えます)。':'上の「アカウント」でログインすると、画像のアイコンと自己紹介の公開が使えるようになります。別の端末でも同じ内容を使えます。';
  redraw()}
 function load(){draft={...P};$('mpNameIn').value=P.name;$('mpBio').value=P.bio;paint()}
@@ -142,6 +145,7 @@ const later=()=>{if(saveT)clearTimeout(saveT);saveT=setTimeout(()=>{saveT=null;c
 export function init(){
  const ic=$('mpIcons'),co=$('mpColors');
  ICONS.forEach(v=>{const b=mk('button','ghost mp-ic');b.type='button';b.dataset.v=v;b.setAttribute('aria-label','アイコン: '+v);const i=mk('i');i.setAttribute('data-lucide',v);b.append(i);b.addEventListener('click',()=>{draft.icon=v;draft.img='';paint();commit()});ic.append(b)});   // 線画を選ぶと、画像はやめる
+ ic.append($('mpImgPick'));   // 画像のタイルは、線画のアイコンの最後に並べる
  COLORS.forEach(v=>{const b=mk('button','mp-co');b.type='button';b.dataset.v=v;b.style.background=v;b.setAttribute('aria-label','色 '+v);b.addEventListener('click',()=>{draft.color=v;paint();commit()});co.append(b)});
  $('mpNameIn').addEventListener('input',e=>{draft.name=e.target.value.slice(0,20);paint();later()});
  $('mpNameIn').addEventListener('change',()=>commit());
@@ -151,7 +155,6 @@ export function init(){
  $('mpImgFile').addEventListener('change',async e=>{const f=e.target.files&&e.target.files[0];if(!f)return;say('画像を処理中…');
   try{draft.img=await compressIcon(f);paint();commit(true)}catch(err){say(err&&err.message?err.message:'画像を読み込めませんでした')}
   e.target.value='';paint()});
- $('mpImgClear').addEventListener('click',()=>{draft.img='';say('');paint();commit()});
  $('mpPub').addEventListener('change',e=>{draft.pub=!e.target.checked;paint();commit()});
  $('mpBioPub').addEventListener('change',e=>{draft.bioPub=!e.target.checked;paint();commit()});
  $('mpForm').addEventListener('submit',e=>{e.preventDefault&&e.preventDefault();commit()});   // 入力欄で Enter を押したとき

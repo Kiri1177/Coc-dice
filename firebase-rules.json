@@ -49,6 +49,11 @@
         "name": {
           ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 20"
         },
+        "sheets": {
+          "$sid": {
+            ".validate": "$sid.matches(/^s[a-z0-9]{3,30}$/) && newData.isString() && newData.val().length <= 60000"
+          }
+        },
         "profile": {
           ".validate": "newData.hasChildren(['name','icon','color','bio'])",
           "name": {

@@ -94,7 +94,7 @@ function useCmd(t){var m=t.match(/^使用\s+(.+)$/);if(!m)return null;var r=find
  S.active=S.lib.indexOf(r.c);save();return '使用キャラを「'+r.c.name+'」に切り替えました。'}
 function ddNamed(t){var m=t.match(/^dd(?:\s+|(?=[(\d]|[^\x00-\x7F]|SAN(?![A-Z])|(?:STR|CON|POW|DEX|APP|SIZ|INT|EDU)[×*]))(.+)$/i);if(!m)return null;var inner=m[1].trim();if(inner.charAt(0)==='('&&inner.slice(-1)===')')inner=inner.slice(1,-1);
  var mm=inner.match(/^(.+?)([+-]\d{1,3})?$/),mod=parseInt(mm[2]||'0',10),inp=nk(mm[1]),base,label;
- if(/^\d+$/.test(inp)){base=+inp;label=inp}else{var c=cur();if(!c)return noChar();var q=(inp.toUpperCase()==='SAN'?'正気度':inp).toUpperCase(),keys=Object.keys(c.skills),f=keys.filter(function(k){return k.toUpperCase()===q})[0];
+ if(/^\d+$/.test(inp)){base=+inp;label=inp}else{var c=cur();if(!c)return noChar();var AL={'SAN':'正気度','IDE':'アイデア','IDEA':'アイデア','アイディア':'アイデア','LUCK':'幸運'},q=(AL[inp.toUpperCase()]||inp).toUpperCase(),keys=Object.keys(c.skills),f=keys.filter(function(k){return k.toUpperCase()===q})[0];
   if(!f){var cs=keys.filter(function(k){return k.toUpperCase().indexOf(q)===0});if(cs.length!==1)return cs.length?'候補: '+cs.join(', '):'技能「'+mm[1]+'」が見つかりません。';f=cs[0]}base=c.skills[f];label=f}
  return label+(mod?(mod>0?'+'+mod:''+mod):'')+' '+judge6(Math.max(0,base+mod))}
 

@@ -88,6 +88,7 @@
 <section class="view" data-view="sheets" hidden>
   <div id="sheet-list">
     <div class="actions"><button class="btn" data-new="6">新規作成(6版)</button><button class="btn" data-new="7">新規作成(7版)</button></div>
+    <div class="panel wide" id="sync-box" hidden><p class="small" id="sync-st" role="status" aria-live="polite"></p><div class="row"><button class="ghost" id="sync-now" type="button" hidden>いま同期する</button><button class="ghost" id="sync-claim" type="button" hidden>この端末のキャラシを、アカウントに移す</button></div></div>
     <div class="panel wide"><h3>ココフォリア駒をインポート</h3><textarea id="impta" rows="4" aria-label="駒のJSON"></textarea><div class="row" style="margin-top:8px"><button class="ghost" id="imp6">6版として取り込む</button><button class="ghost" id="imp7">7版として取り込む</button><span id="impmsg" class="muted small"></span></div></div>
     <div class="grid" id="sgrid"></div>
   </div>
@@ -178,13 +179,15 @@
   <form class="mp-form" id="mpForm" novalidate>
     <label>表示名(20文字まで。ほかの人と同じ名前でも構いません)<input id="mpNameIn" maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
     <fieldset><legend>アイコン</legend>
-      <div class="mp-icons" id="mpIcons" role="group" aria-label="アイコンを選ぶ"></div>
+      <div class="mp-icons" id="mpIcons" role="group" aria-label="アイコンを選ぶ">
+        <button class="ghost mp-ic mp-imgtile" id="mpImgPick" type="button" aria-label="自分の画像を選ぶ" title="自分の画像を選ぶ" hidden><i data-lucide="image-plus"></i><img class="mp-thumb" id="mpThumb" alt="" hidden></button>
+      </div>
+      <input id="mpImgFile" type="file" accept="image/*" hidden>
       <div class="mp-colors" id="mpColors" role="group" aria-label="色を選ぶ"></div>
-    </fieldset>
-    <fieldset id="mpImgBox"><legend>画像のアイコン</legend>
-      <div class="mp-imgrow"><button class="ghost" id="mpImgPick" type="button">画像を選ぶ</button><input id="mpImgFile" type="file" accept="image/*" hidden><button class="ghost" id="mpImgClear" type="button">画像をやめる</button></div>
-      <label class="chk"><input type="checkbox" id="mpPub"> 画像のアイコンを非公開にする</label>
-      <p class="muted small" id="mpImgNote"></p>
+      <div id="mpImgBox" hidden>
+        <label class="chk"><input type="checkbox" id="mpPub"> 画像のアイコンを非公開にする</label>
+        <p class="muted small" id="mpImgNote"></p>
+      </div>
     </fieldset>
     <label>自己紹介(200文字まで)<textarea id="mpBio" rows="4" maxlength="200"></textarea></label>
     <div id="mpBioPubBox">

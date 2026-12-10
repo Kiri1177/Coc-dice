@@ -2,15 +2,16 @@ import {handle,S,cur,save,statMax,statCur} from './dice-core.js';
 import {renderHelp} from './help.js';
 import {checkFumble} from './san-meter.js';
 import {fullName,avatarSpec,avatarNode,ownImg} from './profile.js';
+import {tweenNum} from './motion.js';
 const $=i=>document.getElementById(i);
 const AB=['STR','CON','POW','DEX','APP','SIZ','INT','EDU'];
 // 自分の入力には、チャットと同じ「アイコン 表示名(探索者の名前)」を付ける
-function add(cls,t,who){const d=document.createElement('div');d.className='msg '+cls;d.textContent=t;
+function add(cls,t,who){const d=document.createElement('div');d.className='msg '+cls+' msg-in';d.textContent=t;   // 新しい発言・出目は、ふわっと出る(結果の文字は変えない)
  if(who){const w=document.createElement('div');w.className='who';w.textContent=who;w.prepend(avatarNode(avatarSpec(),{img:ownImg(),cls:'av-sm'}));d.prepend(w)}
  $('dlog').append(d);$('dlog').scrollTop=1e9;if(who&&window.lucide&&window.lucide.createIcons)window.lucide.createIcons()}
 function fillPc(){const s=$('dpc');s.textContent='';s.add(new Option('指定なし',-1));S.lib.forEach((c,i)=>s.add(new Option(c.name,i)));s.value=S.active}
 function stat(){const b=$('dstat'),c=cur();b.textContent='';if(!c){b.textContent='探索者を選ぶか、「登録」で駒出力を貼ると使えます';return}
- const mx=statMax(c);['HP','MP','SAN'].forEach(k=>{const v=statCur(c,k),s=document.createElement('span');s.textContent=k+' '+(v===undefined?'?':v)+(mx[k]===undefined?'':'/'+mx[k]);b.append(s)})}
+ const mx=statMax(c);['HP','MP','SAN'].forEach(k=>{const v=statCur(c,k),s=document.createElement('span');tweenNum(s,'dstat:'+(c.name||'')+':'+k,v,x=>k+' '+(x===undefined?'?':x)+(mx[k]===undefined?'':'/'+mx[k]));b.append(s)})}
 // 能力値の表示値(6版は値、7版は%値)
 function abil(c,k){const v=c.skills[k+'×5'];return v===undefined?undefined:(c.ver===7?v:v/5)}
 function ref(){const box=$('dref'),c=cur();box.textContent='';

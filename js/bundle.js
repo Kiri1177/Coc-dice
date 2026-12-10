@@ -7,6 +7,19 @@ const LINKS = { discord: "https://discord.gg/4HYUXEgx3", line: "https://lin.ee/P
 const SITE = { tabTitle: "", title: "", subtitle: "" };
 
 return {LINKS,SITE};})();
+M['motion']=(function(){
+// 動き(ユーザー指示: 画面の切り替え・ダイスの出目・数値の変化。配色と特殊効果は変えない)。CSSの動きの本体は css/fx.css
+const reduce=()=>{try{return !!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches)}catch(e){return false}};
+const seen={};
+// 数値の表示。値が変わったときだけ、前の値から新しい値まで数え直す。表示は、まず正しい値にしてから動かす(途中で止まっても、正しい値が残る)
+function tweenNum(el,key,v,fmt){const f=fmt||String,old=seen[key];seen[key]=v;el.textContent=f(v);
+ if(typeof v!=='number'||typeof old!=='number'||old===v||reduce()||typeof requestAnimationFrame!=='function')return;
+ el.className=((el.className||'')+' num-pop').trim();
+ const t0=typeof performance!=='undefined'?performance.now():Date.now(),dur=420;
+ const step=t=>{const p=Math.min(1,Math.max(0,((t||t0)-t0)/dur));el.textContent=f(p>=1?v:Math.round(old+(v-old)*(1-Math.pow(1-p,3))));if(p<1)requestAnimationFrame(step)};
+ requestAnimationFrame(step)}
+
+return {tweenNum};})();
 M['help']=(function(){
 // コマンド解説・入力サポートのデータ。ここを編集すると、ダイスツールとチャットの一覧が同時に変わります。
 // 接頭辞コマンド: 「使う」で入力欄に cmd がセットされ、カーソルがその直後に置かれる
@@ -1128,15 +1141,16 @@ const {handle,S,cur,save,statMax,statCur}=M['dice-core'];
 const {renderHelp}=M['help'];
 const {checkFumble}=M['san-meter'];
 const {fullName,avatarSpec,avatarNode,ownImg}=M['profile'];
+const {tweenNum}=M['motion'];
 const $=i=>document.getElementById(i);
 const AB=['STR','CON','POW','DEX','APP','SIZ','INT','EDU'];
 // 自分の入力には、チャットと同じ「アイコン 表示名(探索者の名前)」を付ける
-function add(cls,t,who){const d=document.createElement('div');d.className='msg '+cls;d.textContent=t;
+function add(cls,t,who){const d=document.createElement('div');d.className='msg '+cls+' msg-in';d.textContent=t;   // 新しい発言・出目は、ふわっと出る(結果の文字は変えない)
  if(who){const w=document.createElement('div');w.className='who';w.textContent=who;w.prepend(avatarNode(avatarSpec(),{img:ownImg(),cls:'av-sm'}));d.prepend(w)}
  $('dlog').append(d);$('dlog').scrollTop=1e9;if(who&&window.lucide&&window.lucide.createIcons)window.lucide.createIcons()}
 function fillPc(){const s=$('dpc');s.textContent='';s.add(new Option('指定なし',-1));S.lib.forEach((c,i)=>s.add(new Option(c.name,i)));s.value=S.active}
 function stat(){const b=$('dstat'),c=cur();b.textContent='';if(!c){b.textContent='探索者を選ぶか、「登録」で駒出力を貼ると使えます';return}
- const mx=statMax(c);['HP','MP','SAN'].forEach(k=>{const v=statCur(c,k),s=document.createElement('span');s.textContent=k+' '+(v===undefined?'?':v)+(mx[k]===undefined?'':'/'+mx[k]);b.append(s)})}
+ const mx=statMax(c);['HP','MP','SAN'].forEach(k=>{const v=statCur(c,k),s=document.createElement('span');tweenNum(s,'dstat:'+(c.name||'')+':'+k,v,x=>k+' '+(x===undefined?'?':x)+(mx[k]===undefined?'':'/'+mx[k]));b.append(s)})}
 // 能力値の表示値(6版は値、7版は%値)
 function abil(c,k){const v=c.skills[k+'×5'];return v===undefined?undefined:(c.ver===7?v:v/5)}
 function ref(){const box=$('dref'),c=cur();box.textContent='';
@@ -1170,11 +1184,13 @@ const {checkFumble}=M['san-meter'];
 const {configured,roomId,connect,send:netSend}=M['net'];
 const {displayName,fullName,avatarSpec,avatarNode,publicUid,fetchAvatars,setProfile,myId,ownImg,canImage}=M['profile'];
 const {abyssEntry,firstEntry,startEvent,startSystem,startSelf,startTamper,selfSan,selfRoom,onRoll}=M['abyss'];
+const {tweenNum}=M['motion'];
 const $=i=>document.getElementById(i);
 let key=null,nick='',roomLabel='',ak=null,sk=null;   // sk: 自分の記録の部屋のキー(SANコマンドがサイトのSANを動かす)   // ak: ABYSS 部屋のキー(完結編イベント用)
 function hash(s){let x=5381;for(const c of s)x=((x<<5)+x+c.charCodeAt(0))>>>0;return x.toString(36)}
 // ---- 端末をまたぐ共有(js/firebase-config.js に設定があるときだけ。物語の部屋は共有しない) ----
 let netOff=null,netKey=null,netId=null,netVer=0;
+let shownKey='',shownLast='';   // 前に描いた部屋と、その最後の発言のid(新しく増えた発言だけを、ふわっと出すため)
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 function setNet(st){const e=$('netState');e.textContent=st==='ok'?'リアルタイム共有中':st==='connecting'?'共有: 接続中…':st==='err'?'共有できません(この端末だけに保存されます)':'';e.dataset.st=st}
 function stopShare(){netVer++;if(netOff){netOff();netOff=null}netKey=null;netId=null;setNet('')}
@@ -1194,10 +1210,12 @@ function put(m){const pu=publicUid();m={...m,a:avatarSpec(),...(pu?{p:pu}:{}),i:
 function myName(){return fullName()}   // 表示名(使っている探索者の名前。選んでいなければ KP)
 function hhmm(ts){const d=new Date(ts);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')}
 // LINE風: 相手のメッセージは「左にアイコン・上に名前・吹き出し・横に時刻」、自分のは右寄せの吹き出し。演出・システムのメッセージ(c付き)は従来の枠
-function render(){const box=$('clog');box.textContent='';const ms=msgs();
+// 何番目から新しい発言か。部屋を開いたときの最初の描画は動かさない / 前が空だったら全部が新しい / 見つからなければ動かさない
+function newFrom(ms){if(shownKey!==key)return ms.length;if(!shownLast)return 0;const j=ms.findIndex(x=>x.i===shownLast);return j<0?ms.length:j+1}
+function render(){const box=$('clog');box.textContent='';const ms=msgs(),from=newFrom(ms);
  fetchAvatars(ms.map(m=>m.p).filter(Boolean));   // 公開されている相手の画像を、まとめて取りに行く(読み込めたら描き直す)
- ms.forEach(m=>{const mine=m.u===myId()||m.u===nick,plain=!m.c&&!!m.n;
-  const d=document.createElement('div');d.className='msg'+(plain?' line '+(mine?'me':'them'):(mine?' me':''))+(m.c?' '+m.c:'');
+ ms.forEach((m,idx)=>{const mine=m.u===myId()||m.u===nick,plain=!m.c&&!!m.n;
+  const d=document.createElement('div');d.className='msg'+(plain?' line '+(mine?'me':'them'):(mine?' me':''))+(m.c?' '+m.c:'')+(idx>=from?' msg-in':'');
   if(plain){
    d.append(mine?avatarNode(avatarSpec(),{img:canImage()?ownImg():'',cls:'av-msg'}):avatarNode(m.a,{uid:m.p,cls:'av-msg'}));   // 自分は、いまのマイページのアイコン(変えたら過去の発言にも反映)。相手は発言に付いた指定+公開されている画像
    const col=document.createElement('div');col.className='bcol';
@@ -1214,13 +1232,14 @@ function render(){const box=$('clog');box.textContent='';const ms=msgs();
    if(m.r){const r=document.createElement('div');r.className='res';r.textContent=m.r;d.append(r)}
   }
   box.append(d)});
+ shownKey=key;shownLast=ms.length?(ms[ms.length-1].i||''):'';
  box.scrollTop=1e9;if(window.lucide&&window.lucide.createIcons)window.lucide.createIcons()}
 function enter(k,label,spec){nick=($('nick').value.trim()||displayName()).slice(0,20);if(nick!==displayName())setProfile({name:nick});try{localStorage.setItem('coc_nick',nick)}catch(e){}key=k;roomLabel=label;
  $('gate').hidden=true;$('chat-layout').hidden=false;$('roomLabel').textContent=label;render();side();if(spec)startShare(k,spec);else stopShare()}
 function side(){const sel=$('pc');sel.textContent='';const o0=new Option('キャラなし / KP',-1);sel.add(o0);S.lib.forEach((c,i)=>sel.add(new Option(c.name,i)));sel.value=S.active;vit();skills()}
 function vit(){const box=$('vitals');box.textContent='';const c=cur();if(!c){return}const mx=statMax(c);
  const amt=document.createElement('input');amt.value='1';amt.setAttribute('aria-label','増減量(1d3も可)');amt.style.cssText='width:90px;margin:6px 10px';
- ['HP','MP','SAN'].forEach(k=>{const row=document.createElement('div');row.className='vit';const s=document.createElement('span');const v=statCur(c,k);s.textContent=k+' '+(v===undefined?'?':v)+(mx[k]===undefined?'':'/'+mx[k]);
+ ['HP','MP','SAN'].forEach(k=>{const row=document.createElement('div');row.className='vit';const s=document.createElement('span');const v=statCur(c,k);tweenNum(s,'vit:'+(c.name||'')+':'+k,v,x=>k+' '+(x===undefined?'?':x)+(mx[k]===undefined?'':'/'+mx[k]));   // 値が変わったときは、前の値から数え直す
   [['−','-'],['＋','+']].forEach(([l,op])=>{const b=document.createElement('button');b.className='ghost';b.textContent=l;b.addEventListener('click',()=>{const r=handle(k.toLowerCase()+op+(amt.value.trim()||'1'));put({u:myId(),n:myName(),t:k+' '+op+amt.value,r:r||'変更できませんでした'});vit();skills()});row.append(b)});
   row.prepend(s);box.append(row)});box.append(amt)}
 function skills(){const box=$('skills');box.textContent='';const c=cur();if(!c)return;const f=$('skf').value.trim().toUpperCase();

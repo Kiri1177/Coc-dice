@@ -298,6 +298,34 @@ button{-webkit-user-select:none;user-select:none}
 /* キャラシの同期の表示 / 取り込みの説明 */
 #sync-st[data-err="1"]{color:#e0b341}
 .impnote{margin:8px 0;padding:8px 10px;border:1px solid var(--line);border-radius:8px}.impnote p{margin:0 0 6px;color:var(--muted)}
+/* ===== やわらかさと動き(ユーザー指示: UIが固い → 角を丸く / 押したときの反応 / 画面・発言・数値の動き)=====
+   ・色は、今ある変数(--accent・--glow など)だけを使う。配色(style.css の :root)と、特殊効果の @keyframes(SAN・ダイス・深淵など)には、一切触れない
+   ・深淵の画面(data-view="abyss")には、画面の切り替えの動きを付けない
+   ・動きを減らす設定(prefers-reduced-motion)のときは、ここで足した動きだけを止める(下の @media) */
+:root{--r:12px;--r-sm:8px;--ease:cubic-bezier(.22,.7,.2,1)}
+.card,.panel,.cat,.mp-card,.mp-form fieldset,.impnote,.mbox,#sheet-form section{border-radius:var(--r)}
+.btn,.ghost,select,textarea,input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file]){border-radius:var(--r-sm)}
+.btn,.ghost,.tab,.mp-co,.skills button{transition:transform .14s var(--ease),filter .18s,border-color .2s,color .2s,box-shadow .2s,background-color .2s}
+.btn:active:not(:disabled),.ghost:active:not(:disabled),.mp-co:active,.skills button:active{transform:scale(.96)}
+.btn:hover:not(:disabled){filter:brightness(1.08)}
+input,select,textarea{transition:border-color .2s,box-shadow .2s}
+input:focus-visible,select:focus-visible,textarea:focus-visible{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--glow)}
+@keyframes viewfade{from{opacity:0}to{opacity:1}}
+@keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@keyframes msgin{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@keyframes msgpop{0%{opacity:0;transform:scale(.92)}60%{opacity:1;transform:scale(1.03)}100%{opacity:1;transform:none}}
+@keyframes numpop{0%{transform:scale(1.18);color:var(--accent)}100%{transform:none}}
+.view:not([hidden]):not([data-view="abyss"]){animation:viewfade .26s ease backwards}   /* 画面の切り替え: ふわっと現れる(opacityだけ。transform を使うと、中の position:fixed の基準が変わるため) */
+.view:not([hidden]):not([data-view="abyss"]) :is(.card,.panel,.cat,.mp-card,.mp-acct){animation:rise .42s var(--ease) backwards;animation-delay:var(--d,0s)}   /* ホームのカード・各画面の枠: 少しずつ遅れて現れる */
+:is(.card,.panel,.cat,.mp-card):nth-child(2){--d:.05s}:is(.card,.panel,.cat,.mp-card):nth-child(3){--d:.1s}:is(.card,.panel,.cat,.mp-card):nth-child(4){--d:.15s}:is(.card,.panel,.cat,.mp-card):nth-child(5){--d:.2s}:is(.card,.panel,.cat,.mp-card):nth-child(n+6){--d:.25s}
+.msg-in{animation:msgin .26s var(--ease) backwards}   /* 新しく増えた発言だけ(js/chat.js・dice-view.js が付ける) */
+.msg.bot.msg-in{animation:msgpop .38s var(--ease) backwards}   /* ダイスの出目(結果の文字そのものは変えない) */
+.num-pop{display:inline-block;animation:numpop .5s var(--ease)}   /* HP・MP・SANの数値が変わったとき(js/motion.js) */
+@media (prefers-reduced-motion:reduce){
+ .view:not([hidden]):not([data-view="abyss"]),.view:not([hidden]):not([data-view="abyss"]) :is(.card,.panel,.cat,.mp-card,.mp-acct),.msg-in,.msg.bot.msg-in,.num-pop{animation:none}
+ .btn,.ghost,.tab,.mp-co,.skills button,input,select,textarea{transition:none}
+ .btn:active:not(:disabled),.ghost:active:not(:disabled),.mp-co:active,.skills button:active{transform:none}
+}
 @media (max-width:760px){
  body{font-size:15px;line-height:1.75}
  main{padding-top:50px}

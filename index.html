@@ -180,9 +180,10 @@
     <label>表示名(20文字まで。ほかの人と同じ名前でも構いません)<input id="mpNameIn" maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
     <fieldset><legend>アイコン</legend>
       <div class="mp-icons" id="mpIcons" role="group" aria-label="アイコンを選ぶ">
-        <button class="ghost mp-ic mp-imgtile" id="mpImgPick" type="button" aria-label="自分の画像を選ぶ" title="自分の画像を選ぶ" hidden><i data-lucide="image-plus"></i><img class="mp-thumb" id="mpThumb" alt="" hidden></button>
+        <button class="ghost mp-ic mp-imgtile" id="mpImgPick" type="button" aria-label="画像を追加する" title="画像を追加する" hidden><i data-lucide="image-plus"></i></button>
       </div>
       <input id="mpImgFile" type="file" accept="image/*" hidden>
+      <p class="muted small" id="mpHistNote" hidden>「画像を追加」で選んだ画像は、切り抜きの範囲を決められます。アップロードした画像は、新しい順に5つまで、アイコンの枠に残ります(使っていない画像は ×で消せます)。</p>
       <div class="mp-colors" id="mpColors" role="group" aria-label="色を選ぶ"></div>
       <div id="mpImgBox" hidden>
         <label class="chk"><input type="checkbox" id="mpPub"> 画像のアイコンを非公開にする</label>
@@ -225,6 +226,26 @@
 </section>
 
 </main>
+
+<div class="modal" id="cropModal" role="dialog" aria-modal="true" aria-labelledby="cropTitle" hidden>
+  <div class="mbox crop-win">
+    <h2 id="cropTitle">アイコンの範囲を決める</h2>
+    <p class="muted small">ドラッグで位置、下のバーで大きさを変えます。円の中が、アイコンになります。</p>
+    <div class="crop-stage"><canvas id="cropCv" width="240" height="240" tabindex="0" aria-label="切り抜きの範囲(ドラッグか矢印キーで動かせます)"></canvas></div>
+    <label class="crop-zoom">大きさ<input type="range" id="cropZoom" min="1" max="4" step="0.01" value="1" aria-label="拡大"></label>
+    <div class="crop-btns"><button class="btn" id="cropOk" type="button">この範囲にする</button><button class="ghost" id="cropCancel" type="button">やめる</button></div>
+  </div>
+</div>
+
+<div class="modal" id="pvModal" role="dialog" aria-modal="true" aria-labelledby="pvName" hidden>
+  <div class="mbox pv-win">
+    <div class="pv-av" id="pvAv"></div>
+    <h2 id="pvName"></h2>
+    <p class="pv-bio" id="pvBio"></p>
+    <p class="muted small" id="pvNote"></p>
+    <div class="crop-btns"><button class="ghost" id="pvEdit" type="button" hidden>マイページで変える</button><button class="btn" id="pvClose" type="button">閉じる</button></div>
+  </div>
+</div>
 
 <div class="modal" id="settings" role="dialog" aria-modal="true" aria-labelledby="stTitle" hidden>
   <div class="mbox">

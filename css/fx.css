@@ -298,6 +298,23 @@ button{-webkit-user-select:none;user-select:none}
 /* キャラシの同期の表示 / 取り込みの説明 */
 #sync-st[data-err="1"]{color:#e0b341}
 .impnote{margin:8px 0;padding:8px 10px;border:1px solid var(--line);border-radius:8px}.impnote p{margin:0 0 6px;color:var(--muted)}
+/* ===== アイコン画像の切り抜き・履歴 / プロフィール表示(ユーザー指示)===== */
+.mp-hw{position:relative;display:block}
+.mp-hs{display:block;width:100%;height:44px;padding:0;overflow:hidden}.mp-hs[aria-pressed=true]{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.mp-hs .mp-thumb{width:100%;height:100%}
+.mp-hx{position:absolute;top:-5px;right:-5px;width:20px;height:20px;padding:0;border-radius:50%;border:1px solid var(--line);background:var(--surface);color:var(--muted);font-size:13px;line-height:1;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.mp-hx:hover{color:var(--accent);border-color:var(--accent)}
+.crop-win,.pv-win{width:min(340px,100%);text-align:center}
+.crop-stage{position:relative;width:min(240px,100%);aspect-ratio:1/1;margin:10px auto;overflow:hidden;border-radius:var(--r-sm);border:1px solid var(--line);background:var(--bg)}
+.crop-stage canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab;outline:none}.crop-stage canvas:active{cursor:grabbing}
+.crop-stage canvas:focus-visible{box-shadow:inset 0 0 0 2px var(--accent)}
+.crop-stage::after{content:"";position:absolute;inset:0;border-radius:50%;box-shadow:0 0 0 999px rgba(0,0,0,.55);border:1px solid var(--accent);pointer-events:none}
+.crop-zoom{display:flex;align-items:center;gap:10px;margin:8px 0;font-size:13px;color:var(--muted)}
+.crop-zoom input{flex:1;padding:0;border:0;background:none}
+.crop-btns{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:10px}.crop-btns .btn,.crop-btns .ghost{flex:1 1 120px}
+.pv-av{display:flex;justify-content:center;margin-bottom:8px}.pv-av .av-lg{width:96px;height:96px}.pv-av .av-lg svg{width:48px;height:48px}
+.pv-win h2{margin:6px 0;word-break:break-all}.pv-bio{white-space:pre-wrap;word-break:break-word;text-align:left;margin:10px 0;line-height:1.7}
+.clk{cursor:pointer}.who.clk:hover{text-decoration:underline}.av.clk:focus-visible,.who.clk:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 /* ===== やわらかさと動き(ユーザー指示: UIが固い → 角を丸く / 押したときの反応 / 画面・発言・数値の動き)=====
    ・色は、今ある変数(--accent・--glow など)だけを使う。配色(style.css の :root)と、特殊効果の @keyframes(SAN・ダイス・深淵など)には、一切触れない
    ・深淵の画面(data-view="abyss")には、画面の切り替えの動きを付けない
@@ -349,7 +366,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:none;bor
  .av.av-msg{width:32px;height:32px}.av-msg svg{width:16px;height:16px}
  .mp-card{padding:12px;gap:12px}.av-lg{width:52px;height:52px}.av-lg svg{width:26px}
  .mp-form{gap:10px}.mp-form fieldset{padding:8px 10px}
- .mp-icons{grid-template-columns:repeat(6,1fr)}.mp-ic{height:40px}
+ .mp-icons{grid-template-columns:repeat(6,1fr)}.mp-ic,.mp-hs{height:40px}
  .mp-form label.chk{min-height:40px;padding:0}.mp-form label.chk input[type=checkbox]{width:20px;min-width:20px;height:20px}
  /* 入力欄を押すと勝手に拡大される(iPhoneは、入力欄の文字が16px未満だと自動で拡大する)のを止める。本文は15px・シートの数値欄は13pxだったので、スマホだけ入力欄を16pxにする。ただしキャラクターシートの編集画面(#sheet-pane)は、ユーザー指示で元の大きさのまま(その代わり、iPhoneではシートの入力欄を押すと拡大される) */
  input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=color]):not(#sheet-pane *),select:not(#sheet-pane *),textarea:not(#sheet-pane *){font-size:16px!important}

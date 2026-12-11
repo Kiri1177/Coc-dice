@@ -1,0 +1,405 @@
+/* ===== 導入演出・SAN値メーター・画面荒れ ===== */
+:root{--noise:url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")}
+@keyframes noise{0%{background-position:0 0}25%{background-position:-40px 30px}50%{background-position:30px -50px}75%{background-position:-60px -20px}100%{background-position:0 0}}
+.layout{height:calc(100dvh - 104px)}
+body.intro-on{overflow:hidden}
+
+/* --- グリッチ文字(タイトル用) --- */
+.gl{position:relative;display:inline-block}
+.gl::before,.gl::after{content:attr(data-text);position:absolute;left:0;top:0;width:100%;overflow:hidden}
+.gl::before{color:#ff3b5c;transform:translate(2px,0);animation:gl1 2.2s steps(1) infinite}
+.gl::after{color:#3be0ff;transform:translate(-2px,0);animation:gl2 1.7s steps(1) infinite}
+@keyframes gl1{0%{clip-path:inset(10% 0 70% 0)}20%{clip-path:inset(60% 0 10% 0)}40%{clip-path:inset(30% 0 40% 0)}60%{clip-path:inset(80% 0 5% 0)}80%{clip-path:inset(0 0 85% 0)}100%{clip-path:inset(45% 0 30% 0)}}
+@keyframes gl2{0%{clip-path:inset(70% 0 5% 0)}25%{clip-path:inset(5% 0 80% 0)}50%{clip-path:inset(40% 0 35% 0)}75%{clip-path:inset(85% 0 0 0)}100%{clip-path:inset(20% 0 60% 0)}}
+
+/* --- 導入演出 --- */
+#intro{position:fixed;inset:0;z-index:100;display:none;flex-direction:column;align-items:center;justify-content:center;overflow:hidden;background:#020708;color:#9fd8c4}
+#intro:not([hidden]),html.intro-first #intro[hidden]{display:flex!important}
+.in-noise{position:absolute;inset:0;background-image:var(--noise);opacity:.14;mix-blend-mode:screen;animation:noise .5s steps(4) infinite;pointer-events:none}
+.in-scan{position:absolute;inset:0;background:repeating-linear-gradient(0deg,rgba(255,255,255,.05) 0 1px,transparent 1px 3px);pointer-events:none}
+.in-scan::after{content:"";position:absolute;left:0;right:0;height:18%;top:-20%;background:linear-gradient(180deg,transparent,rgba(159,216,196,.08),transparent);animation:sweep 4.5s linear infinite}
+@keyframes sweep{to{top:110%}}
+.in-wrap{position:relative;width:min(760px,88vw);animation:emerge 2.2s ease both}
+@keyframes emerge{0%{opacity:0;filter:blur(8px)}100%{opacity:1;filter:none}}
+.in-term{display:inline;margin:0;font:500 clamp(14px,2vw,20px)/2 ui-monospace,Menlo,"Courier New",monospace;white-space:pre-wrap;text-shadow:0 0 8px rgba(159,216,196,.5)}
+.in-cur{animation:blink 1s steps(1) infinite}@keyframes blink{50%{opacity:0}}
+.qs{position:absolute;bottom:clamp(24px,8vh,72px);left:50%;transform:translateX(-50%);z-index:3;padding:14px 26px;font:700 clamp(14px,2vw,18px)/1.4 ui-monospace,Menlo,"Courier New",monospace;letter-spacing:.06em;color:#02100e;background:#9fd8c4;border:2px solid #cdeee1;cursor:pointer;box-shadow:0 0 24px rgba(159,216,196,.45)}
+.qs:hover,.qs:focus-visible{background:#cdeee1;outline:2px solid #fff;outline-offset:3px}
+
+/* --- 右下のSAN値メーター --- */
+.san-meter{position:fixed;right:14px;bottom:12px;z-index:45;display:flex;align-items:baseline;gap:4px;padding:3px 10px;font:500 12px/1.6 ui-monospace,Menlo,monospace;letter-spacing:.06em;color:var(--muted);background:color-mix(in srgb,var(--surface) 85%,transparent);border:1px solid var(--line);border-radius:3px;cursor:pointer}
+.san-meter b{font-size:14px;color:var(--text)}.san-meter:hover{border-color:var(--accent)}
+body.san-1 .san-meter b{color:#e0b341}body.san-2 .san-meter b{color:#e8863a}
+body.san-3 .san-meter b,body.san-4 .san-meter b{color:#e04848}
+body.san-3 .san-meter,body.san-4 .san-meter{border-color:#e04848;animation:pulse 1.1s ease-in-out infinite}
+@keyframes pulse{50%{box-shadow:0 0 14px #e04848}}
+.sm-flash{position:absolute;right:8px;bottom:100%;color:#e04848;font-weight:700;opacity:0;pointer-events:none}
+.sm-flash.go{animation:lossup 1.4s ease-out}
+@keyframes lossup{0%{opacity:1;transform:translateY(4px)}100%{opacity:0;transform:translateY(-24px)}}
+.san-pop{position:fixed;right:14px;bottom:50px;z-index:46;width:min(320px,92vw);padding:14px 16px;background:var(--surface);border:1px solid var(--line);box-shadow:0 8px 28px rgba(0,0,0,.35)}
+.san-ctl h3{margin:0 0 4px;font-family:var(--serif);font-size:15px}
+.ctl{display:flex;flex-direction:column;align-items:flex-start;gap:8px;margin-top:8px}
+.chk{display:flex;gap:8px;align-items:center;margin:0;color:var(--text);font-size:14px}.chk input{width:auto}
+.rescue{position:fixed;right:150px;bottom:12px;z-index:46;padding:5px 14px;font:inherit;font-size:13px;color:#fff;background:#8f1d1d;border:1px solid #e04848;cursor:pointer;animation:pulse 1.1s ease-in-out infinite}
+body.intro-on .san-meter,body.intro-on .rescue{display:none}
+.sanrow{margin:10px 0 0}
+
+/* --- 画面荒れレイヤー(SAN値の段階で強まる) --- */
+#fx{position:fixed;inset:0;z-index:55;pointer-events:none}
+body.fx-off #fx{display:none}
+:where(#fx) i{position:absolute;inset:0;display:block;opacity:0;transition:opacity 2s ease}
+.fx-scan{background:repeating-linear-gradient(0deg,rgba(255,255,255,.07) 0 1px,transparent 1px 3px)}
+body.san-1 .fx-scan{animation:rare 11s steps(1) infinite}                      /* 40-59: 稀に走査線 */
+body.san-2 .fx-scan{animation:rare 6s steps(1) infinite}
+body.san-3 .fx-scan,body.san-4 .fx-scan{opacity:.8;animation:flick .6s steps(2) infinite}
+@keyframes rare{0%,93%,100%{opacity:0}94%{opacity:1}95%{opacity:0}96%{opacity:.8}97%{opacity:0}}
+@keyframes flick{50%{opacity:.4}}
+#fx .fx-vig{opacity:var(--dark,0);background:radial-gradient(ellipse at center,transparent 38%,rgba(0,0,0,.78) 100%);animation:vigb 6s ease-in-out infinite}   /* 四隅の暗さ: SAN45から減るにつれて少しずつ濃くなる(--dark は 0〜1) */  /* 20-39: 四隅が滲む */
+@keyframes vigb{0%,100%{transform:scale(1)}50%{transform:scale(1.035)}}
+.fx-noise{background-image:var(--noise);mix-blend-mode:overlay}
+body.san-3 .fx-noise{opacity:.42;animation:noise .5s steps(4) infinite}
+body.san-4 .fx-noise{opacity:.65;animation:noise .35s steps(4) infinite}
+#fx .fx-tear{inset:auto;left:0;right:0;top:-10px;height:6px;background:linear-gradient(90deg,transparent,rgba(255,255,255,.28),transparent)}
+body.san-3 .fx-tear,body.san-4 .fx-tear{opacity:1;animation:tear 3s linear infinite}
+@keyframes tear{to{top:105%}}
+body.san-3:not(.fx-off) main,body.san-4:not(.fx-off) main{animation:jitter 3.4s steps(1) infinite}   /* 1-19: 歪み */
+@keyframes jitter{0%,86%,100%{transform:none}87%{transform:translate(8px,0) skewX(2.5deg)}88%{transform:translate(-10px,2px) skewX(-1.5deg)}90%{transform:none}93%{transform:translate(5px,-3px) skewX(-2deg)}94%{transform:translate(-3px,0)}95%{transform:none}}
+.gl-hit{color:#ff5a6e!important;text-shadow:2px 0 #3be0ff,-2px 0 #ff3b5c}
+.gl-box{transform:translateX(3px);outline:1px solid #ff3b5c;box-shadow:-3px 0 #3be0ff}
+
+/* --- SAN 0 --- */
+
+@media (prefers-reduced-motion:reduce){.gl::before,.gl::after{animation:none}}
+@media (max-width:760px){.rescue{right:14px;bottom:50px}.layout{height:calc(100dvh - 108px)}}
+
+/* ===== 強化版(色ずれ・歪み・出血) / 警告パネル ===== */
+.svgdefs{position:absolute;width:0;height:0;overflow:hidden}
+body.san-2:not(.fx-off) :is(h1,h2,h3){text-shadow:1.5px 0 rgba(255,60,90,.6),-1.5px 0 rgba(60,224,255,.5)}
+body.san-3:not(.fx-off) :is(h1,h2,h3,h4,.sub,.lead,.card p){text-shadow:2px 0 rgba(255,40,70,.7),-2px 0 rgba(60,224,255,.55)}
+body.san-2:not(.fx-off) main,body.san-3:not(.fx-off) main,body.san-4:not(.fx-off) main{filter:saturate(calc(1 - var(--red,0)*.5)) contrast(calc(1 + var(--red,0)*.15))}
+body.san-3 .san-meter,body.san-4 .san-meter{animation:pulse 1.1s ease-in-out infinite,shake .5s steps(2) infinite}
+@keyframes shake{25%{transform:translate(1px,-1px)}75%{transform:translate(-1px,1px)}}
+body main.fx-chroma{filter:url(#chroma)!important}
+body main.fx-warp{filter:url(#warp) saturate(.6) contrast(1.15)!important}
+body.fx-off main{filter:none!important;animation:none!important}
+.warn{color:#e0b341;margin:6px 0 0}
+/* ===== 導入演出(英語版): pause → tree → ブラックアウト ===== */
+#intro{outline:none;transition:opacity .8s ease,background-color .5s ease}
+.in-hint{margin-top:6px;font:500 clamp(12px,1.6vw,15px)/1.8 ui-monospace,Menlo,"Courier New",monospace;color:#6fae9a;animation:blink 1.4s steps(1) infinite}
+#introTree{display:none;position:absolute;left:0;right:0;bottom:0;margin:0;padding:12px 18px;overflow:hidden;white-space:pre;text-align:left;font:clamp(15px,1.7vw,20px)/1.45 ui-monospace,Menlo,"Courier New",monospace;color:#8fd3bb}
+#intro.tree #introTree{display:block}
+#intro.tree .in-wrap{display:none}
+#intro.black{background:#000}
+#intro.black #introTree{opacity:0;transition:opacity 2.2s ease-in}
+#intro.black .in-noise,#intro.black .in-scan{opacity:0}
+#intro.fadeout{opacity:0;pointer-events:none}
+/* --- SANチェック横の注意書き --- */
+.warn-box{max-width:460px;margin:0 0 14px;padding:12px 16px;border:1px solid #e0b341;background:color-mix(in srgb,#e0b341 10%,transparent);font-size:14px}
+.warn-box b{color:#e0b341}.warn-box p{margin:4px 0 8px}.warn-box .chk{margin:0}
+
+/* --- ブラックアウトが晴れる: ビルドログ + 部品が1つずつ組み上がる --- */
+#intro.build{background:transparent;pointer-events:none;transition:opacity .8s ease,background-color 1.2s ease}
+#intro.black.build{background:transparent}
+#intro.build #introTree,#intro.build .in-noise,#intro.build .in-scan,#intro.build .in-wrap{display:none}
+#intro.build .qs{pointer-events:auto}
+#introBuild{display:none;position:absolute;left:84px;top:20px;margin:0;padding:10px 14px;max-width:calc(100% - 104px);white-space:pre;font:500 clamp(12px,1.3vw,14px)/1.6 ui-monospace,Menlo,"Courier New",monospace;color:#9fd8c4;background:rgba(2,12,10,.85);border:1px solid #2a4a42}
+#intro.build #introBuild{display:block}
+body.building .bld:not(.bld-in){opacity:0}
+.bld-in{animation:bldin .8s ease both}
+@keyframes bldin{0%{opacity:0;filter:blur(6px);outline:1px solid #7fc4ad;outline-offset:2px}35%{opacity:1;filter:none;outline:1px solid #7fc4ad;outline-offset:2px}100%{opacity:1;filter:none;outline:1px solid transparent;outline-offset:2px}}
+@media (max-width:760px){#introBuild{left:14px;top:60px;max-width:calc(100% - 28px)}}
+
+/* ===== 赤い縁: SAN30から減るにつれて少しずつ濃くなる(--red は 0〜1。JSが SAN から計算してセット) ===== */
+#fx .fx-red{opacity:var(--red,0);background:radial-gradient(ellipse at center,transparent 45%,rgba(110,0,0,.5) 78%,rgba(150,0,10,.85) 100%)}
+body.san-3 .fx-red,body.san-4 .fx-red{animation:heart 1.4s ease-in-out infinite}   /* 鼓動は縁の広がりで表現(明滅ではない) */
+@keyframes heart{0%,100%{transform:scale(1)}14%{transform:scale(1.045)}28%{transform:scale(1.01)}42%{transform:scale(1.05)}}
+
+/* ===== SAN 0: 画面が壊れて落ちる演出 =====
+   0.0〜3.6s  画面のノイズがじわじわ激しくなる(粒が増え、明るく強くなり、色がつき、走査線・ロールも強まる)→ 最後は砂嵐で隙間なく覆う
+   3.8s       画面が固まる(フリーズ。砂嵐が静止し、小さくガタつく)
+   4.7s       急に真っ暗(落ちる)
+   5.6s〜     真っ暗の中で、文字が文字化けから正体を現す → 途中で何度かガタつく → 約12.6秒で消える。強い反転・点滅は使わない */
+#dead{position:fixed;inset:0;z-index:90;display:none;flex-direction:column;align-items:center;justify-content:center;gap:22px;padding:24px;text-align:center;color:#e9ded8;overflow:hidden;background:transparent}
+#dead:not([hidden]){display:flex}
+#dead.crash{background:#000}
+#dead>*{position:relative;z-index:2}
+#dead>.dd-cv,#dead>.dd-scan,#dead>.dd-roll,#dead>.dd-glow,#dead>.dd-noise,#dead>.dd-bars{position:absolute;inset:0;pointer-events:none}
+#dead.frz #dead.frz{animation:ddjerk .5s steps(1) 1}
+@keyframes ddjerk{0%{transform:none}20%{transform:translateX(7px)}40%{transform:translateX(-5px)}60%{transform:none}80%{transform:translateX(3px)}100%{transform:none}}
+#dead.crash .dd-cv,#dead.crash .dd-scan,#dead.crash .dd-roll{display:none}
+#dead:not(.p2)>.dd-glow,#dead:not(.p2)>.dd-noise,#dead:not(.p2)>.dead-t,#dead:not(.p2)>.dead-s,#dead:not(.p2)>.dead-btn{display:none}
+.dd-noise{background-image:var(--noise);mix-blend-mode:screen;opacity:.5;animation:noise .25s steps(3) infinite,ddnoise 1.2s steps(5) forwards}
+@keyframes ddnoise{to{opacity:.12}}
+.dd-glow{background:radial-gradient(circle at 50% 50%,rgba(130,0,10,.45),transparent 58%);animation:ddglow 2.4s steps(1) infinite}
+@keyframes ddglow{0%{opacity:.1}9%{opacity:.55}11%{opacity:.12}38%{opacity:.7}40%{opacity:.18}67%{opacity:.5}69%{opacity:.1}86%{opacity:.65}88%{opacity:.15}}
+.dd-bars .bar{position:absolute;left:0;right:0;background:#e9ded8;opacity:.2}
+.dd-bars .bar:nth-child(odd){background:#3be0ff;opacity:.16}.dd-bars .bar:nth-child(3n){background:#e2504a;opacity:.26}
+.dead-t{margin:0;font-family:var(--serif);font-weight:800;font-size:clamp(30px,6.4vw,70px);letter-spacing:.1em;line-height:1.4}
+.dead-t span{display:inline-block;width:1.05em;text-align:center}
+.dead-t span.r{color:#e2504a;text-shadow:0 0 22px rgba(220,40,40,.65)}
+.dead-t.gx{transform:translateX(var(--dx,0)) skewX(-6deg);text-shadow:7px 0 rgba(59,224,255,.85),-7px 0 rgba(255,59,92,.85)}
+.dead-s{margin:0;font-size:clamp(13px,1.8vw,17px);letter-spacing:.2em;color:#a99a94;clip-path:inset(0 100% 0 0);animation:ddtype .7s steps(16) forwards;animation-delay:3.2s}
+@keyframes ddtype{to{clip-path:inset(0 0 0 0)}}
+.dead-btn{padding:11px 26px;font:inherit;font-size:14px;letter-spacing:.06em;color:#e9ded8;background:transparent;border:1px solid #8a5a56;cursor:pointer;opacity:0;visibility:hidden;animation:ddblink .6s steps(1) forwards;animation-delay:4.2s}
+@keyframes ddblink{0%{opacity:0;visibility:hidden}10%{opacity:1;visibility:visible}22%{opacity:0}34%{opacity:1}48%{opacity:.2}62%,100%{opacity:1;visibility:visible}}
+.dead-btn:hover,.dead-btn:focus-visible{border-color:#e2504a;color:#fff;background:rgba(150,0,20,.25)}
+#dead.off{animation:ddoff .36s steps(1) forwards}
+@keyframes ddoff{0%{transform:none}40%{transform:scaleY(.012)}75%{transform:scale(.012,.012)}100%{transform:scale(0);opacity:0}}
+.dd-cv{width:100%;height:100%;image-rendering:pixelated}
+.dd-scan{background:repeating-linear-gradient(0deg,rgba(255,255,255,.16) 0 1px,transparent 1px 3px);opacity:var(--p,0)}
+.dd-roll{inset:auto 0 auto 0!important;height:24%;top:-30%;background:linear-gradient(180deg,transparent,rgba(255,255,255,.2),transparent);opacity:var(--p,0);animation:ddroll 1.4s linear infinite}
+@keyframes ddroll{from{top:-30%}to{top:110%}}
+
+/* ===== ABYSS: SAN35以下のヒント / 突入演出 / 機密観測アーカイブ ===== */
+.abyss-hint{margin:2px 0 18px;max-width:34em;color:#9b2222;opacity:var(--ah,0);font-size:13px;letter-spacing:.14em;line-height:1.9;text-shadow:1px 0 rgba(170,30,30,.55),-1px 0 rgba(40,70,80,.5);user-select:none;animation:ahn 2.8s steps(1) infinite}
+.abyss-hint p{margin:0}
+#san .abyss-hint{margin:14px 0 0}
+@keyframes ahn{0%,40%{transform:none;opacity:var(--ah,0)}41%{transform:translateX(-2px);opacity:calc(var(--ah,0)*.55)}43%{transform:translateX(2px);opacity:var(--ah,0)}45%,100%{transform:none;opacity:var(--ah,0)}}
+body.fx-off .abyss-hint{animation:none}
+@media (prefers-reduced-motion:reduce){.abyss-hint{animation:none}}
+.ctyp{padding:4px 12px;font-size:12px;color:var(--muted);letter-spacing:.08em}
+.msg.obs{border-color:#5b2a2a}.msg.obs .who{color:#b05a5a}
+.msg.sys{border-color:#2a5a52}.msg.sys .who{color:#6fae9a;letter-spacing:.12em}
+.msg.red{border-color:#8f1d1d;background:rgba(143,29,29,.12);color:#e04848}
+
+/* 突入演出: ノイズ → 暗転 → 復号コード */
+#abFx{position:fixed;inset:0;z-index:96;display:none;background:transparent;overflow:hidden}
+#abFx:not([hidden]){display:block}
+#abFx canvas{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated;opacity:.9}
+#abFx.k,#abFx.c{background:#000}
+#abFx.k canvas,#abFx.c canvas{display:none}
+#abCode{display:none;position:absolute;left:0;right:0;bottom:0;margin:0;padding:12px 18px;overflow:hidden;white-space:pre;text-align:left;font:clamp(13px,1.5vw,17px)/1.45 ui-monospace,Menlo,"Courier New",monospace;color:#8fd3bb}
+#abFx.c #abCode{display:block}
+#abFx.out{background:#000;opacity:0;transition:opacity .6s ease}
+
+#abEnd{position:fixed;inset:0;z-index:97;display:none;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:rgba(0,0,0,.94);opacity:0;pointer-events:none;font-family:ui-monospace,Menlo,"Courier New",monospace;text-align:center}
+#abEnd:not([hidden]){display:flex}
+#abEnd.on{opacity:1;transition:opacity 1.2s ease}#abEnd.off{opacity:0;transition:opacity 1.2s ease}
+#abEnd p{margin:0}
+.en-no{font-size:14px;letter-spacing:.4em;color:#8fd3bb}
+.en-t{font-size:clamp(30px,7vw,64px);letter-spacing:.06em;color:#e8f2ee}
+.ab-ends{margin:0 0 8px;font-family:ui-monospace,Menlo,"Courier New",monospace;color:var(--accent)}
+/* 機密観測アーカイブ */
+.ab-title{letter-spacing:.12em}
+.ab-path{font-family:ui-monospace,Menlo,"Courier New",monospace;font-size:13px;color:var(--muted)}
+.ab-files{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:14px;max-width:760px;margin:6px 0 18px;padding:18px;background:var(--surface);border:1px solid var(--line)}
+.ab-file{display:flex;flex-direction:column;align-items:center;gap:6px;padding:14px 8px;font:inherit;color:var(--text);background:none;border:1px solid transparent;cursor:pointer;text-align:center}
+.ab-file:hover,.ab-file.sel{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,transparent)}
+.ab-file svg.lucide{width:38px;height:38px;color:var(--accent)}
+.ab-file b{font:600 13px/1.4 ui-monospace,Menlo,"Courier New",monospace;word-break:break-all}
+.ab-file small{font-size:12px;color:var(--muted);line-height:1.5}
+.ab-note{margin:0}
+.ab-modal{position:fixed;inset:0;z-index:70;display:none;align-items:center;justify-content:center;padding:16px;background:rgba(0,0,0,.72)}
+.ab-modal:not([hidden]){display:flex}
+.ab-win{width:min(720px,100%);max-height:88dvh;display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--line);box-shadow:0 0 40px rgba(0,0,0,.6)}
+.ab-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 8px 6px 14px;border-bottom:1px solid var(--line);font:600 13px/1.4 ui-monospace,Menlo,"Courier New",monospace;color:var(--accent)}
+.ab-body{overflow:auto;padding:14px 18px 20px;font-size:15px;line-height:1.9}
+.ab-head{margin-bottom:12px;padding-bottom:10px;border-bottom:1px dashed var(--line);color:var(--muted)}
+.ab-head p,.ab-text p{margin:0;overflow-wrap:anywhere}
+.ab-text p{margin-bottom:4px}
+/* 黒塗り: ふだんは黒く隠れ、ホバー/タップ/フォーカスで赤文字が透ける(インラインなので折り返す) */
+.rd{cursor:pointer;background:#000;color:#000;outline-offset:1px}
+.rd .b{display:none}
+.rd:hover .a,.rd:focus-visible .a,.rd.on .a{display:none}
+.rd:hover .b,.rd:focus-visible .b,.rd.on .b{display:inline;padding:0 1px;color:rgba(255,80,80,.62);background-color:#0a0000;background-image:var(--noise),repeating-linear-gradient(0deg,rgba(255,255,255,.1) 0 1px,transparent 1px 3px);background-blend-mode:screen;filter:blur(.4px);text-shadow:2px 0 rgba(255,60,60,.65),-2px 0 rgba(60,200,255,.4);animation:noise .35s steps(4) infinite,rdn 1.3s steps(1) infinite}   /* SAN減少時と同じノイズ越しに、うっすら見える */
+@keyframes rdn{0%,50%{opacity:.85}51%{opacity:.35;transform:translateX(-2px)}53%{opacity:1;transform:translateX(2px)}55%{opacity:.5;transform:translateX(-1px)}57%,100%{opacity:.85;transform:none}}
+body.fx-off .rd .b,body.fx-off .rd:hover .b{animation:none;filter:none}
+@media (prefers-reduced-motion:reduce){.rd:hover .b,.rd.on .b{animation:none}}
+
+.st-sec{margin:0 0 18px;padding-bottom:14px;border-bottom:1px solid var(--line)}.st-sec h3{margin:0 0 6px}.st-sec p{margin:0 0 10px}
+.st-sec ol{margin:8px 0 12px;padding-left:20px;line-height:1.8}
+.st-sec button:disabled{opacity:.5;cursor:default}
+
+/* 設定の「閉じる」は、スクロールしても常に押せる位置に */
+.mbox #stClose{position:sticky;bottom:0;width:100%}
+/* パスワード欄: type=password にしない(ブラウザの「パスワードを保存」「自動入力」を出さないため)。見た目だけ伏せ字 */
+.pw{-webkit-text-security:disc;text-security:disc}
+
+/* 分岐点(通った分岐にいつでも戻れる) */
+.ab-cp{max-width:760px;margin:6px 0 16px;padding:14px 18px;background:var(--surface);border:1px solid var(--line)}
+.ab-cp h2{margin:0 0 4px;font-size:16px;letter-spacing:.1em}.ab-cp p{margin:0 0 10px}
+.ab-cplist{display:grid;gap:8px}
+.cp-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px dashed var(--line)}
+.cp-text{display:flex;flex-direction:column;gap:2px;min-width:0}.cp-t{font-size:14px}.cp-n{color:var(--muted);font-size:12px;line-height:1.5}
+.cp-btn{flex:none;white-space:normal;max-width:11em;text-align:center}
+
+/* チャットの共有の状態 */
+.netstate{margin-left:10px;font-size:12px;color:var(--muted)}
+.netstate[data-st=ok]{color:#6fae9a}
+.netstate[data-st=err]{color:#e04848}
+
+/* 設定のアカウント欄 */
+.acct-tabs{display:flex;gap:8px;margin:0 0 10px}.acct-tabs .ghost[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
+#acct form{display:grid;gap:8px;margin:0 0 10px}#acct label{display:grid;gap:4px;font-size:13px;color:var(--muted)}
+#acct input{width:100%;box-sizing:border-box}
+.acct-more{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 6px}
+#acctMsg{min-height:1.4em;color:#e04848}#acctMsg[data-ok="1"]{color:#6fae9a}
+
+/* マイページ・アイコン */
+.av{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;border:1px solid currentColor;background:color-mix(in srgb,currentColor 12%,transparent);flex:none}
+.av svg{width:14px;height:14px}.av-lg{width:64px;height:64px}.av-lg svg{width:32px;height:32px}
+.av-sm{margin-right:6px;vertical-align:middle}
+.msg .who{display:flex;align-items:center}
+.mp-title{letter-spacing:.1em}
+.mp-card{display:flex;align-items:center;gap:16px;max-width:620px;padding:16px 18px;background:var(--surface);border:1px solid var(--line);margin:4px 0 8px}
+.mp-who{min-width:0}.mp-who b{font-size:18px;overflow-wrap:anywhere}.mp-who p{margin:4px 0 0;color:var(--muted);font-size:14px;overflow-wrap:anywhere;white-space:pre-wrap}
+.mp-form{display:grid;gap:12px;max-width:620px}.mp-form label{display:grid;gap:4px;font-size:13px;color:var(--muted)}
+.mp-form fieldset{border:1px solid var(--line);padding:10px 12px;margin:0}.mp-form legend{font-size:13px;color:var(--muted);padding:0 6px}
+.mp-icons{display:grid;grid-template-columns:repeat(auto-fill,minmax(44px,1fr));gap:6px;margin-bottom:10px}
+.mp-ic{display:flex;align-items:center;justify-content:center;height:44px;padding:0}.mp-ic[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
+.mp-colors{display:flex;gap:10px;flex-wrap:wrap}.mp-co{width:32px;height:32px;border-radius:50%;border:2px solid transparent;cursor:pointer;padding:0}.mp-co[aria-pressed=true]{border-color:var(--text);outline:2px solid var(--bg);outline-offset:-4px}
+
+
+/* ===== LINE風のチャット ===== */
+.av{overflow:hidden}.av-img{width:100%;height:100%;object-fit:cover;display:block;border-radius:50%}
+.msg.line{display:flex;gap:8px;align-items:flex-start;max-width:min(92%,640px);padding:0;border:0;background:none}
+.msg.line.me{align-self:flex-end;flex-direction:row-reverse}
+.msg.line .bcol{display:flex;flex-direction:column;gap:2px;min-width:0}.msg.line.me .bcol{align-items:flex-end}
+.msg.line .brow{display:flex;align-items:flex-end;gap:6px;min-width:0}.msg.line.me .brow{flex-direction:row-reverse}
+.msg.line .bub{padding:8px 12px;border-radius:4px 16px 16px 16px;background:var(--surface);border:1px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere;min-width:0;line-height:1.6}
+.msg.line.me .bub{border-radius:16px 4px 16px 16px;background:var(--me)}
+.msg.line .time{font-size:10px;line-height:1;color:var(--muted);flex:none;white-space:nowrap;padding-bottom:2px}
+.msg.line .who{font-size:12px;color:var(--muted);padding-left:2px}
+.msg.line .res{margin-top:6px;padding-top:6px;border-top:1px dashed var(--line);font-size:.95em}
+.av.av-msg{width:36px;height:36px;margin-top:2px}.av-msg svg{width:18px;height:18px}
+/* マイページの画像 */
+
+.chk{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text)}.chk input{width:auto}
+#mpImgBox p{margin:6px 0 0}
+/* ===== スマホ(圧迫感をへらす): 余白・文字・カードを小さく ===== */
+/* マイページ: チェックボックスの行(スマホ用の上書きは、下の @media の中。基本のルールは、それより前に置く)
+   ・.mp-form label の grid に負けて、四角と文字が上下にずれていた → flex にした
+   ・全体の input{padding;border;width:100%} を、チェックボックスだけ打ち消す(PCでずれる原因)
+   ・PCでは控えめな大きさ。スマホ(760px以下)だけ、押しやすく大きくする */
+.mp-form label.chk{display:flex;align-items:center;gap:10px;margin:0;padding:4px 0;font-size:14px;line-height:1.5;color:var(--text);cursor:pointer}
+.mp-form label.chk input[type=checkbox]{flex:none;box-sizing:border-box;width:18px;min-width:18px;height:18px;margin:0;padding:0;border:0;background:none;accent-color:var(--accent);cursor:pointer}
+.mp-form label.chk input[type=checkbox]:disabled{cursor:default}
+/* スマホ: ボタンを連打するとページが拡大されてしまう(ダブルタップ拡大)のを止める。
+   ダブルタップ拡大だけを止める指定で、指で広げる拡大・スクロールはそのまま。
+   ※ body/html には付けない(style.css の注意書き: 右パネルのスクロールが効かなくなった前例)。操作する部品だけに付ける */
+button,a,summary,label,select,input,textarea{touch-action:manipulation}
+button{-webkit-user-select:none;user-select:none}
+/* キャラクターシート: ステータスの自動計算の表示 / 技能の置き方(いあきゃら風: 能力値→ステータス→副能力値→ポイント→分類ごとの技能) */
+.stg input[type=checkbox]{width:18px;min-width:0;height:18px;padding:0;margin:0;border:0;background:none;accent-color:var(--accent);cursor:pointer}   /* 全体の input{width:100%;padding...} と td input{min-width:64px} を打ち消す */
+.stg input[readonly]{opacity:.6;cursor:default}
+.calc{display:flex;flex-wrap:wrap;gap:8px 20px;margin:12px 0 6px}.calc .ci{display:flex;flex-direction:column;min-width:56px}.calc small{color:var(--muted);font-size:11px;line-height:1.4}.calc b{font-weight:500;font-size:16px;color:var(--accent)}
+.pts{display:flex;flex-wrap:wrap;gap:2px 20px;margin:6px 0;font-size:13px;color:var(--muted)}.pts b{color:var(--text);font-weight:500}.pts .over,.pts .over b{color:#e0b341}
+.cats{grid-template-columns:repeat(auto-fit,minmax(min(400px,100%),1fr))}   /* 画面が400pxより狭いときも、はみ出して横に動かないように(広い画面は今までどおり) */
+.cat tr[hidden]{display:none}   /* 絞り込みで隠した行。スマホで tr を grid にすると hidden が負けるため */
+.cat .skn{display:block;font-size:13px;line-height:1.35;overflow-wrap:anywhere}   /* 技能名は文字で表示(変更する欄は無い)。長い名前は折り返す */
+.cat .nmw{display:flex;flex-wrap:wrap;align-items:center;gap:2px 4px}   /* 技能名の横に、名前を書く欄(芸術・運転・母国語など)。狭いときは、下の段へ折り返す */
+.cat input.sub{flex:1 1 52px;width:auto;min-width:0;padding:2px 5px;font-size:12px}
+/* マイページ: 自分の画像は、線画のアイコンと同じ枠の最後のタイル(選ぶとサムネイルが出る) */
+.mp-imgtile{position:relative;overflow:hidden}
+.mp-thumb{width:100%;height:100%;object-fit:cover;display:block}.mp-thumb[hidden]{display:none}
+.mp-imgtile[data-has="1"] svg{display:none}
+.mp-imgtile[hidden]{display:none}
+#mpImgBox{margin-top:10px}
+/* キャラシの同期の表示 / 取り込みの説明 */
+#sync-st[data-err="1"]{color:#e0b341}
+.impnote{margin:8px 0;padding:8px 10px;border:1px solid var(--line);border-radius:8px}.impnote p{margin:0 0 6px;color:var(--muted)}
+/* ===== アイコン画像の切り抜き・履歴 / プロフィール表示(ユーザー指示)===== */
+.mp-hw{position:relative;display:block}
+.mp-hs{display:block;width:100%;height:44px;padding:0;overflow:hidden}.mp-hs[aria-pressed=true]{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.mp-hs .mp-thumb{width:100%;height:100%}
+.mp-hx{position:absolute;top:-5px;right:-5px;width:20px;height:20px;padding:0;border-radius:50%;border:1px solid var(--line);background:var(--surface);color:var(--muted);font-size:13px;line-height:1;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.mp-hx:hover{color:var(--accent);border-color:var(--accent)}
+.crop-win,.pv-win{width:min(340px,100%);text-align:center}
+.crop-stage{position:relative;width:min(240px,100%);aspect-ratio:1/1;margin:10px auto;overflow:hidden;border-radius:var(--r-sm);border:1px solid var(--line);background:var(--bg)}
+.crop-stage canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab;outline:none}.crop-stage canvas:active{cursor:grabbing}
+.crop-stage canvas:focus-visible{box-shadow:inset 0 0 0 2px var(--accent)}
+.crop-stage::after{content:"";position:absolute;inset:0;border-radius:50%;box-shadow:0 0 0 999px rgba(0,0,0,.55);border:1px solid var(--accent);pointer-events:none}
+.crop-zoom{display:flex;align-items:center;gap:10px;margin:8px 0;font-size:13px;color:var(--muted)}
+.crop-zoom input{flex:1;padding:0;border:0;background:none}
+.crop-btns{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:10px}.crop-btns .btn,.crop-btns .ghost{flex:1 1 120px}
+.pv-av{display:flex;justify-content:center;margin-bottom:8px}.pv-av .av-lg{width:96px;height:96px}.pv-av .av-lg svg{width:48px;height:48px}
+.pv-win h2{margin:6px 0;word-break:break-all}.pv-bio{white-space:pre-wrap;word-break:break-word;text-align:left;margin:10px 0;line-height:1.7}
+.clk{cursor:pointer}.who.clk:hover{text-decoration:underline}.av.clk:focus-visible,.who.clk:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+/* ===== ダイスの「間」と振った人の名前 / スマホのキーボード追従(ユーザー指示)=====
+   ・結果の上に「名前 の結果」を付け、結果が出るまでは「ダイスを振っています…」(js/chat.js・js/dice-view.js。長さは js/motion.js の ROLL_MS)
+   ・スマホで入力欄(#cinp・#dinp)を押してキーボードが出ている間だけ <html class="kb-on">。画面を、見えている範囲(--vvh)に収め、ずれ(--vvt)に追従する(js/motion.js の initKeyboard) */
+.res-who{display:block;font-size:12px;color:var(--muted);margin-bottom:2px}
+.rolling{color:var(--muted);animation:rollpulse .9s ease-in-out infinite alternate}
+.res-body{white-space:pre-wrap;overflow-wrap:anywhere}
+@keyframes rollpulse{from{opacity:.4}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){.rolling{animation:none}}
+@media (max-width:760px){
+ html.kb-on body{position:fixed;top:0;left:0;right:0;height:var(--vvh);min-height:0;overflow:hidden;transform:translateY(var(--vvt,0px))}
+ html.kb-on .layout{height:calc(var(--vvh) - 70px);min-height:0}
+}
+/* ===== やわらかさと動き(ユーザー指示: UIが固い → 角を丸く / 押したときの反応 / 画面・発言・数値の動き)=====
+   ・色は、今ある変数(--accent・--glow など)だけを使う。配色(style.css の :root)と、特殊効果の @keyframes(SAN・ダイス・深淵など)には、一切触れない
+   ・深淵の画面(data-view="abyss")には、画面の切り替えの動きを付けない
+   ・動きを減らす設定(prefers-reduced-motion)のときは、ここで足した動きだけを止める(下の @media) */
+:root{--r:12px;--r-sm:8px;--ease:cubic-bezier(.22,.7,.2,1)}
+.card,.panel,.cat,.mp-card,.mp-form fieldset,.impnote,.mbox,#sheet-form section{border-radius:var(--r)}
+.btn,.ghost,select,textarea,input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file]){border-radius:var(--r-sm)}
+.btn,.ghost,.tab,.mp-co,.skills button{transition:transform .14s var(--ease),filter .18s,border-color .2s,color .2s,box-shadow .2s,background-color .2s}
+.btn:active:not(:disabled),.ghost:active:not(:disabled),.mp-co:active,.skills button:active{transform:scale(.96)}
+.btn:hover:not(:disabled){filter:brightness(1.08)}
+input,select,textarea{transition:border-color .2s,box-shadow .2s}
+input:focus-visible,select:focus-visible,textarea:focus-visible{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--glow)}
+@keyframes viewfade{from{opacity:0}to{opacity:1}}
+@keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@keyframes msgin{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@keyframes msgpop{0%{opacity:0;transform:scale(.92)}60%{opacity:1;transform:scale(1.03)}100%{opacity:1;transform:none}}
+@keyframes numpop{0%{transform:scale(1.18);color:var(--accent)}100%{transform:none}}
+.view:not([hidden]):not([data-view="abyss"]){animation:viewfade .26s ease backwards}   /* 画面の切り替え: ふわっと現れる(opacityだけ。transform を使うと、中の position:fixed の基準が変わるため) */
+.view:not([hidden]):not([data-view="abyss"]) :is(.card,.panel,.cat,.mp-card,.mp-acct){animation:rise .42s var(--ease) backwards;animation-delay:var(--d,0s)}   /* ホームのカード・各画面の枠: 少しずつ遅れて現れる */
+:is(.card,.panel,.cat,.mp-card):nth-child(2){--d:.05s}:is(.card,.panel,.cat,.mp-card):nth-child(3){--d:.1s}:is(.card,.panel,.cat,.mp-card):nth-child(4){--d:.15s}:is(.card,.panel,.cat,.mp-card):nth-child(5){--d:.2s}:is(.card,.panel,.cat,.mp-card):nth-child(n+6){--d:.25s}
+.msg-in{animation:msgin .26s var(--ease) backwards}   /* 新しく増えた発言だけ(js/chat.js・dice-view.js が付ける) */
+.msg.bot.msg-in{animation:msgpop .38s var(--ease) backwards}   /* ダイスの出目(結果の文字そのものは変えない) */
+.num-pop{display:inline-block;animation:numpop .5s var(--ease)}   /* HP・MP・SANの数値が変わったとき(js/motion.js) */
+@media (prefers-reduced-motion:reduce){
+ .view:not([hidden]):not([data-view="abyss"]),.view:not([hidden]):not([data-view="abyss"]) :is(.card,.panel,.cat,.mp-card,.mp-acct),.msg-in,.msg.bot.msg-in,.num-pop{animation:none}
+ .btn,.ghost,.tab,.mp-co,.skills button,input,select,textarea{transition:none}
+ .btn:active:not(:disabled),.ghost:active:not(:disabled),.mp-co:active,.skills button:active{transform:none}
+}
+@media (max-width:760px){
+ body{font-size:15px;line-height:1.75}
+ main{padding-top:50px}
+ .view{padding:0 14px 28px}
+ .title{font-size:clamp(26px,8.4vw,40px);margin:0 0 10px}
+ .sub{font-size:14px;margin:0 0 12px}
+ .ext{margin-bottom:24px;gap:8px}
+ .grid{gap:10px}.grid.menu{padding-top:22px}
+ .grid.menu .card{display:grid;grid-template-columns:34px 1fr;column-gap:12px;align-items:center;padding:12px 14px}
+ .grid.menu .card svg.lucide{grid-row:1/3;width:24px;height:24px;margin:0}
+ .grid.menu .card h2{font-size:16px}.grid.menu .card p{margin:2px 0 0;font-size:12px}
+ .sec{margin-top:30px;padding-top:30px}.sec-h{font-size:21px}
+ .panel{padding:16px;margin:12px auto}.mbox{padding:16px}
+ .layout{height:calc(100dvh - 70px)}
+ .stat{padding:6px 8px;gap:2px 10px;font-size:13px}
+ .log{gap:8px;padding:8px 0}
+ .row{gap:6px}.row textarea{height:40px}.btn{padding:8px 14px}
+ #dice-layout .hint{display:none}
+ .tab{padding:10px 5px;margin-top:50px}
+ .msg.line{max-width:97%;gap:6px}.msg.line .bub{padding:7px 10px}
+ .av.av-msg{width:32px;height:32px}.av-msg svg{width:16px;height:16px}
+ .mp-card{padding:12px;gap:12px}.av-lg{width:52px;height:52px}.av-lg svg{width:26px}
+ .mp-form{gap:10px}.mp-form fieldset{padding:8px 10px}
+ .mp-icons{grid-template-columns:repeat(6,1fr)}.mp-ic,.mp-hs{height:40px}
+ .mp-form label.chk{min-height:40px;padding:0}.mp-form label.chk input[type=checkbox]{width:20px;min-width:20px;height:20px}
+ /* 入力欄を押すと勝手に拡大される(iPhoneは、入力欄の文字が16px未満だと自動で拡大する)のを止める。本文は15px・シートの数値欄は13pxだったので、スマホだけ入力欄を16pxにする。ただしキャラクターシートの編集画面(#sheet-pane)は、ユーザー指示で元の大きさのまま(その代わり、iPhoneではシートの入力欄を押すと拡大される) */
+ input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=color]):not(#sheet-pane *),select:not(#sheet-pane *),textarea:not(#sheet-pane *){font-size:16px!important}
+ /* 技能の行を2段に: 上=技能名(全幅。見切れない) / 下=初期・職業・興味・成長・他・合計。横に動かさずに、1画面に収める */
+ .cat table,.cat tbody{display:block;width:100%}.cat thead{display:none}
+ .cat tr{display:grid;grid-template-columns:repeat(6,minmax(0,1fr)) 32px;gap:2px 4px;padding:6px 0;border-bottom:1px solid var(--line)}
+ .cat td{display:block;width:auto!important;min-width:0;padding:0}
+ .cat td:first-child{grid-column:1/-1}
+ .cat td[data-l]::before{content:attr(data-l);display:block;font-size:10px;line-height:1.3;color:var(--muted)}
+ .cat td:last-child{align-self:end}
+}
+
+/* 保存の通知: 画面下に小さく出て、自動で消える(スマホで、ページ下の保存ボタンが見えなかったため自動保存にした) */
+#mpMsg{position:fixed;left:50%;bottom:max(20px,env(safe-area-inset-bottom));transform:translateX(-50%);z-index:30;padding:8px 16px;border-radius:999px;background:var(--surface);border:1px solid var(--line);color:var(--text);box-shadow:0 4px 18px #0006;max-width:90vw;font-size:13px}
+#mpMsg:empty{display:none}
+#mpMsg[data-ok="1"]{color:#6fae9a;border-color:#6fae9a}
+
+/* アカウント欄(マイページの上)と、以前ログインしたアカウントの一覧 */
+.mp-acct{max-width:620px;margin:6px 0 12px}
+.acct-list{display:grid;gap:6px;margin:0 0 8px}
+.acct-row{display:flex;gap:6px;align-items:stretch}
+.acct-pick{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;padding:8px 12px}
+.acct-pick .acct-name{font-weight:600;overflow-wrap:anywhere}.acct-pick .acct-sub{color:var(--muted);overflow-wrap:anywhere}
+.acct-del{flex:none;width:44px;padding:0}

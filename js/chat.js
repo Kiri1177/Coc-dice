@@ -2,7 +2,7 @@ import {handle,S,cur,save,statMax,statCur} from './dice-core.js';
 import {renderHelp} from './help.js';
 import {checkFumble} from './san-meter.js';
 import {configured,roomId,connect,send as netSend} from './net.js';
-import {displayName,fullName,avatarSpec,avatarNode,publicUid,fetchAvatars,setProfile,myId,ownImg,canImage} from './profile.js';
+import {displayName,fullName,avatarSpec,avatarNode,publicUid,fetchAvatars,setProfile,myId,ownImg,canImage,showProfile} from './profile.js';
 import {abyssEntry,firstEntry,startEvent,startSystem,startSelf,startTamper,selfSan,selfRoom,onRoll} from './abyss.js';
 import {tweenNum} from './motion.js';
 const $=i=>document.getElementById(i);
@@ -32,14 +32,15 @@ function hhmm(ts){const d=new Date(ts);return String(d.getHours()).padStart(2,'0
 // LINE風: 相手のメッセージは「左にアイコン・上に名前・吹き出し・横に時刻」、自分のは右寄せの吹き出し。演出・システムのメッセージ(c付き)は従来の枠
 // 何番目から新しい発言か。部屋を開いたときの最初の描画は動かさない / 前が空だったら全部が新しい / 見つからなければ動かさない
 function newFrom(ms){if(shownKey!==key)return ms.length;if(!shownLast)return 0;const j=ms.findIndex(x=>x.i===shownLast);return j<0?ms.length:j+1}
-function render(){const box=$('clog');box.textContent='';const ms=msgs(),from=newFrom(ms);
+function clk(el,f){el.classList.add('clk');el.tabIndex=0;el.setAttribute('role','button');el.setAttribute('aria-label','プロフィールを見る');el.addEventListener('click',f);el.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();f()}})}   // 名前・アイコンを押すとプロフィールが開く
+ function render(){const box=$('clog');box.textContent='';const ms=msgs(),from=newFrom(ms);
  fetchAvatars(ms.map(m=>m.p).filter(Boolean));   // 公開されている相手の画像を、まとめて取りに行く(読み込めたら描き直す)
  ms.forEach((m,idx)=>{const mine=m.u===myId()||m.u===nick,plain=!m.c&&!!m.n;
   const d=document.createElement('div');d.className='msg'+(plain?' line '+(mine?'me':'them'):(mine?' me':''))+(m.c?' '+m.c:'')+(idx>=from?' msg-in':'');
   if(plain){
-   d.append(mine?avatarNode(avatarSpec(),{img:canImage()?ownImg():'',cls:'av-msg'}):avatarNode(m.a,{uid:m.p,cls:'av-msg'}));   // 自分は、いまのマイページのアイコン(変えたら過去の発言にも反映)。相手は発言に付いた指定+公開されている画像
+   const av=mine?avatarNode(avatarSpec(),{img:canImage()?ownImg():'',cls:'av-msg'}):avatarNode(m.a,{uid:m.p,cls:'av-msg'});clk(av,()=>showProfile(mine?{mine:true}:{uid:m.p,spec:m.a,name:m.n}));d.append(av);   // 自分は、いまのマイページのアイコン(変えたら過去の発言にも反映)。相手は発言に付いた指定+公開されている画像
    const col=document.createElement('div');col.className='bcol';
-   if(!mine){const w=document.createElement('div');w.className='who';w.textContent=m.n;col.append(w)}
+   if(!mine){const w=document.createElement('div');w.className='who';w.textContent=m.n;clk(w,()=>showProfile({uid:m.p,spec:m.a,name:m.n}));col.append(w)}
    const row=document.createElement('div');row.className='brow';
    const bub=document.createElement('div');bub.className='bub';bub.textContent=m.t;
    if(m.r){const r=document.createElement('div');r.className='res';r.textContent=m.r;bub.append(r)}

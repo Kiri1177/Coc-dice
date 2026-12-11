@@ -19,7 +19,29 @@ function tweenNum(el,key,v,fmt){const f=fmt||String,old=seen[key];seen[key]=v;el
  const step=t=>{const p=Math.min(1,Math.max(0,((t||t0)-t0)/dur));el.textContent=f(p>=1?v:Math.round(old+(v-old)*(1-Math.pow(1-p,3))));if(p<1)requestAnimationFrame(step)};
  requestAnimationFrame(step)}
 
-return {tweenNum};})();
+// ダイスの「間」: 出目を計算してから、結果を見せるまでの時間(ms)。この間は「ダイスを振っています…」と、振った人の名前だけを見せる
+const ROLL_MS=800;
+
+// スマホ: チャット・ダイスツールの入力欄を押してキーボードが出たとき、画面全体が下にずれないよう、
+// 「いま見えている範囲(visualViewport)」に画面の高さを合わせる。チャットログは、末尾を見ていたなら末尾のまま。
+// 仕組み: キーボード中だけ <html class="kb-on"> を付け、--vvh(見える高さ)と --vvt(上のずれ)を渡す。見た目は css/fx.css の「kb-on」
+function initKeyboard(){
+ const vv=window.visualViewport;if(!vv||typeof document==='undefined'||!document.documentElement)return;
+ const root=document.documentElement;let on=false;
+ const logs=()=>['clog','dlog'].map(i=>document.getElementById(i)).filter(Boolean);
+ const typing=()=>{const a=document.activeElement;return !!a&&(a.id==='cinp'||a.id==='dinp')};
+ const near=l=>l.scrollHeight-l.scrollTop-l.clientHeight<80;
+ const apply=()=>{
+  const want=window.innerWidth<=760&&typing()&&(window.innerHeight-vv.height>100);   // 100px以上縮んでいたら、キーボードが出ているとみなす
+  const keep=logs().map(l=>[l,near(l)]);
+  if(want){root.style.setProperty('--vvh',vv.height+'px');root.style.setProperty('--vvt',vv.offsetTop+'px')}
+  if(want!==on){on=want;root.classList.toggle('kb-on',want)}
+  keep.forEach(([l,n])=>{if(n)l.scrollTop=1e9})};   // 高さが変わっても、末尾を見ていたなら末尾のまま
+ vv.addEventListener('resize',apply);vv.addEventListener('scroll',apply);
+ document.addEventListener('focusin',apply);
+ document.addEventListener('focusout',()=>setTimeout(apply,60))}
+
+return {tweenNum,ROLL_MS,initKeyboard};})();
 M['help']=(function(){
 // コマンド解説・入力サポートのデータ。ここを編集すると、ダイスツールとチャットの一覧が同時に変わります。
 // 接頭辞コマンド: 「使う」で入力欄に cmd がセットされ、カーソルがその直後に置かれる
@@ -1217,12 +1239,19 @@ const {renderHelp}=M['help'];
 const {checkFumble}=M['san-meter'];
 const {fullName,avatarSpec,avatarNode,ownImg}=M['profile'];
 const {tweenNum}=M['motion'];
+const {ROLL_MS}=M['motion'];
 const $=i=>document.getElementById(i);
 const AB=['STR','CON','POW','DEX','APP','SIZ','INT','EDU'];
 // 自分の入力には、チャットと同じ「アイコン 表示名(探索者の名前)」を付ける
 function add(cls,t,who){const d=document.createElement('div');d.className='msg '+cls+' msg-in';d.textContent=t;   // 新しい発言・出目は、ふわっと出る(結果の文字は変えない)
  if(who){const w=document.createElement('div');w.className='who';w.textContent=who;w.prepend(avatarNode(avatarSpec(),{img:ownImg(),cls:'av-sm'}));d.prepend(w)}
  $('dlog').append(d);$('dlog').scrollTop=1e9;if(who&&window.lucide&&window.lucide.createIcons)window.lucide.createIcons()}
+// ダイスの結果: 先に「振った人の名前 + ダイスを振っています…」を出し、少し間をおいて結果にする(すぐ返ると、誰の結果か分かりにくいため。名前は、結果のところに付ける)
+function roll(r,who,done){const d=document.createElement('div');d.className='msg bot msg-in';
+  const w=document.createElement('span');w.className='res-who';w.textContent=who+' の結果';
+  const b=document.createElement('div');b.className='rolling';b.textContent='ダイスを振っています…';
+  d.append(w,b);$('dlog').append(d);$('dlog').scrollTop=1e9;
+  setTimeout(()=>{b.className='res-body';b.textContent=r;$('dlog').scrollTop=1e9;if(done)done()},ROLL_MS)}
 function fillPc(){const s=$('dpc');s.textContent='';s.add(new Option('指定なし',-1));S.lib.forEach((c,i)=>s.add(new Option(c.name,i)));s.value=S.active}
 function stat(){const b=$('dstat'),c=cur();b.textContent='';if(!c){b.textContent='探索者を選ぶか、「登録」で駒出力を貼ると使えます';return}
  const mx=statMax(c);['HP','MP','SAN'].forEach(k=>{const v=statCur(c,k),s=document.createElement('span');tweenNum(s,'dstat:'+(c.name||'')+':'+k,v,x=>k+' '+(x===undefined?'?':x)+(mx[k]===undefined?'':'/'+mx[k]));b.append(s)})}
@@ -1240,7 +1269,9 @@ function ref(){const box=$('dref'),c=cur();box.textContent='';
 const closeMobile=()=>{if(innerWidth<=760){$('dice-layout').classList.remove('open');document.body.classList.remove('drawer')}};
 function exec(v){add('me',v,fullName());
  if(v.toLowerCase()==='help'){$('dice-layout').classList.add('open');return}
- const r=handle(v);checkFumble(v,r);add('bot',r===null?'コマンドが見つかりません。右の「ツール」から入力サポートとコマンド一覧を開けます。':r);stat();ref()}
+ const r=handle(v);checkFumble(v,r);   // 計算・保存は、すぐ。見せるのだけ、少し間をおく
+  if(r===null){add('bot','コマンドが見つかりません。右の「ツール」から入力サポートとコマンド一覧を開けます。');stat();ref();return}
+  roll(r,fullName(),()=>{stat();ref()})}
 function send(){const v=$('dinp').value.trim();if(!v)return;$('dinp').value='';exec(v)}
 // 入力サポート: 型をセットしてカーソルを末尾に / 組み立てたコマンドをそのまま実行
 function use(p){const i=$('dinp');i.value=p;closeMobile();i.focus();try{i.setSelectionRange(p.length,p.length)}catch(e){}}
@@ -1257,6 +1288,7 @@ const {handle,S,cur,save,statMax,statCur}=M['dice-core'];
 const {renderHelp}=M['help'];
 const {checkFumble}=M['san-meter'];
 const {configured,roomId,connect,send:netSend}=M['net'];
+const {ROLL_MS}=M['motion'];
 const {displayName,fullName,avatarSpec,avatarNode,publicUid,fetchAvatars,setProfile,myId,ownImg,canImage,showProfile}=M['profile'];
 const {abyssEntry,firstEntry,startEvent,startSystem,startSelf,startTamper,selfSan,selfRoom,onRoll}=M['abyss'];
 const {tweenNum}=M['motion'];
@@ -1286,6 +1318,11 @@ function myName(){return fullName()}   // 表示名(使っている探索者の�
 function hhmm(ts){const d=new Date(ts);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')}
 // LINE風: 相手のメッセージは「左にアイコン・上に名前・吹き出し・横に時刻」、自分のは右寄せの吹き出し。演出・システムのメッセージ(c付き)は従来の枠
 // 何番目から新しい発言か。部屋を開いたときの最初の描画は動かさない / 前が空だったら全部が新しい / 見つからなければ動かさない
+// 結果を見せるまでの「間」: 新しく届いた(送った)出目は、少しのあいだ「ダイスを振っています…」と名前だけ見せる。他の人の発言が間に入っても、誰の結果か分かるように、結果の上に名前を付ける
+const rollAt=new Map();   // 発言のid -> 結果を見せる時刻
+function rollLeft(m,isNew){if(!m.r||!m.i)return 0;let t=rollAt.get(m.i);
+  if(t===undefined){if(!isNew)return 0;if(rollAt.size>500)rollAt.clear();t=Date.now()+ROLL_MS;rollAt.set(m.i,t);setTimeout(()=>{rollAt.set(m.i,0);if(key)render()},ROLL_MS+40)}   // 鳴ったら、時計のずれに関係なく、必ず結果を見せる
+  return Math.max(0,t-Date.now())}
 function newFrom(ms){if(shownKey!==key)return ms.length;if(!shownLast)return 0;const j=ms.findIndex(x=>x.i===shownLast);return j<0?ms.length:j+1}
 function clk(el,f){el.classList.add('clk');el.tabIndex=0;el.setAttribute('role','button');el.setAttribute('aria-label','プロフィールを見る');el.addEventListener('click',f);el.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();f()}})}   // 名前・アイコンを押すとプロフィールが開く
  function render(){const box=$('clog');box.textContent='';const ms=msgs(),from=newFrom(ms);
@@ -1298,7 +1335,8 @@ function clk(el,f){el.classList.add('clk');el.tabIndex=0;el.setAttribute('role',
    if(!mine){const w=document.createElement('div');w.className='who';w.textContent=m.n;clk(w,()=>showProfile({uid:m.p,spec:m.a,name:m.n}));col.append(w)}
    const row=document.createElement('div');row.className='brow';
    const bub=document.createElement('div');bub.className='bub';bub.textContent=m.t;
-   if(m.r){const r=document.createElement('div');r.className='res';r.textContent=m.r;bub.append(r)}
+   if(m.r){const left=rollLeft(m,idx>=from),r=document.createElement('div'),w=document.createElement('span'),b=document.createElement('div');r.className='res';
+     w.className='res-who';w.textContent=m.n+' の結果';b.className=left?'rolling':'res-body';b.textContent=left?'ダイスを振っています…':m.r;r.append(w,b);bub.append(r)}
    row.append(bub);
    if(typeof m.ts==='number'){const tm=document.createElement('small');tm.className='time';tm.textContent=hhmm(m.ts);row.append(tm)}
    col.append(row);d.append(col)
@@ -1322,7 +1360,8 @@ function skills(){const box=$('skills');box.textContent='';const c=cur();if(!c)r
  Object.keys(c.skills).filter(k=>!/×5$/.test(k)&&(!f||k.toUpperCase().includes(f))).forEach(k=>{const b=document.createElement('button');const a=document.createElement('span'),v=document.createElement('span');a.textContent=k;v.textContent=c.skills[k];b.append(a,v);
   b.addEventListener('click',()=>{$('cinp').value='dd'+k;$('cinp').focus()});box.append(b)})}
 function sendText(v){const own=sk&&key===sk?selfSan(v):null;   // 自分の記録の部屋では san-3 などが、サイト側のSANを動かす
- const r=own!==null?own:handle(v);if(own===null)checkFumble(v,r);put({u:myId(),n:myName(),t:v,r:r||''});vit();skills();if(ak&&key===ak)onRoll(v,r,evApi())}
+ const r=own!==null?own:handle(v);if(own===null)checkFumble(v,r);put({u:myId(),n:myName(),t:v,r:r||''});if(r)setTimeout(()=>{vit();skills()},ROLL_MS);else{vit();skills()}   // HP・SANの表示も、結果を見せるときに合わせる
+  if(ak&&key===ak)onRoll(v,r,evApi())}
 function send(){const v=$('cinp').value.trim();if(!v)return;$('cinp').value='';sendText(v)}
 function leaveRoom(){$('chat-layout').hidden=true;$('gate').hidden=false;$('ctyp').hidden=true;key=null;ak=null;sk=null;stopShare()}
 // 完結編イベント用: 入室した部屋(k)に書き込む。途中で退室していても、別の部屋に混ざらない
@@ -1513,6 +1552,7 @@ function init(){
 return {init};})();
 M['app']=(function(){
 const {LINKS,SITE}=M['config'];
+const {initKeyboard}=M['motion'];
 const {init:dice}=M['dice-view'];
 const {init:chat}=M['chat'];
 const {init:account}=M['auth'];
@@ -1564,7 +1604,7 @@ function route(){let v=location.hash.replace(/^#\/?/,'')||'home';if(!VIEWS.inclu
  document.querySelectorAll('.sb-nav a').forEach(a=>a.classList.toggle('on',a.dataset.route===v));
  document.body.classList.remove('drawer');if(mobile())setSb(false);
  window.scrollTo(0,0);if(window.lucide)lucide.createIcons();document.dispatchEvent(new CustomEvent('view',{detail:v}))}
-sheets();dice();chat();recruit();scn();san();abyss();account();profile();addEventListener('hashchange',route);route();
+sheets();dice();chat();recruit();scn();san();abyss();account();profile();addEventListener('hashchange',route);route();initKeyboard();
 meter();mountControls($('settingsBody'));intro();
 
 return {};})();

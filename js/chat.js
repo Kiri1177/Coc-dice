@@ -2,6 +2,7 @@ import {handle,S,cur,save,statMax,statCur} from './dice-core.js';
 import {renderHelp} from './help.js';
 import {checkFumble} from './san-meter.js';
 import {configured,roomId,connect,send as netSend} from './net.js';
+import {ROLL_MS} from './motion.js';
 import {displayName,fullName,avatarSpec,avatarNode,publicUid,fetchAvatars,setProfile,myId,ownImg,canImage,showProfile} from './profile.js';
 import {abyssEntry,firstEntry,startEvent,startSystem,startSelf,startTamper,selfSan,selfRoom,onRoll} from './abyss.js';
 import {tweenNum} from './motion.js';
@@ -31,6 +32,11 @@ function myName(){return fullName()}   // 表示名(使っている探索者の�
 function hhmm(ts){const d=new Date(ts);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')}
 // LINE風: 相手のメッセージは「左にアイコン・上に名前・吹き出し・横に時刻」、自分のは右寄せの吹き出し。演出・システムのメッセージ(c付き)は従来の枠
 // 何番目から新しい発言か。部屋を開いたときの最初の描画は動かさない / 前が空だったら全部が新しい / 見つからなければ動かさない
+// 結果を見せるまでの「間」: 新しく届いた(送った)出目は、少しのあいだ「ダイスを振っています…」と名前だけ見せる。他の人の発言が間に入っても、誰の結果か分かるように、結果の上に名前を付ける
+const rollAt=new Map();   // 発言のid -> 結果を見せる時刻
+function rollLeft(m,isNew){if(!m.r||!m.i)return 0;let t=rollAt.get(m.i);
+  if(t===undefined){if(!isNew)return 0;if(rollAt.size>500)rollAt.clear();t=Date.now()+ROLL_MS;rollAt.set(m.i,t);setTimeout(()=>{rollAt.set(m.i,0);if(key)render()},ROLL_MS+40)}   // 鳴ったら、時計のずれに関係なく、必ず結果を見せる
+  return Math.max(0,t-Date.now())}
 function newFrom(ms){if(shownKey!==key)return ms.length;if(!shownLast)return 0;const j=ms.findIndex(x=>x.i===shownLast);return j<0?ms.length:j+1}
 function clk(el,f){el.classList.add('clk');el.tabIndex=0;el.setAttribute('role','button');el.setAttribute('aria-label','プロフィールを見る');el.addEventListener('click',f);el.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();f()}})}   // 名前・アイコンを押すとプロフィールが開く
  function render(){const box=$('clog');box.textContent='';const ms=msgs(),from=newFrom(ms);
@@ -43,7 +49,8 @@ function clk(el,f){el.classList.add('clk');el.tabIndex=0;el.setAttribute('role',
    if(!mine){const w=document.createElement('div');w.className='who';w.textContent=m.n;clk(w,()=>showProfile({uid:m.p,spec:m.a,name:m.n}));col.append(w)}
    const row=document.createElement('div');row.className='brow';
    const bub=document.createElement('div');bub.className='bub';bub.textContent=m.t;
-   if(m.r){const r=document.createElement('div');r.className='res';r.textContent=m.r;bub.append(r)}
+   if(m.r){const left=rollLeft(m,idx>=from),r=document.createElement('div'),w=document.createElement('span'),b=document.createElement('div');r.className='res';
+     w.className='res-who';w.textContent=m.n+' の結果';b.className=left?'rolling':'res-body';b.textContent=left?'ダイスを振っています…':m.r;r.append(w,b);bub.append(r)}
    row.append(bub);
    if(typeof m.ts==='number'){const tm=document.createElement('small');tm.className='time';tm.textContent=hhmm(m.ts);row.append(tm)}
    col.append(row);d.append(col)
@@ -67,7 +74,8 @@ function skills(){const box=$('skills');box.textContent='';const c=cur();if(!c)r
  Object.keys(c.skills).filter(k=>!/×5$/.test(k)&&(!f||k.toUpperCase().includes(f))).forEach(k=>{const b=document.createElement('button');const a=document.createElement('span'),v=document.createElement('span');a.textContent=k;v.textContent=c.skills[k];b.append(a,v);
   b.addEventListener('click',()=>{$('cinp').value='dd'+k;$('cinp').focus()});box.append(b)})}
 function sendText(v){const own=sk&&key===sk?selfSan(v):null;   // 自分の記録の部屋では san-3 などが、サイト側のSANを動かす
- const r=own!==null?own:handle(v);if(own===null)checkFumble(v,r);put({u:myId(),n:myName(),t:v,r:r||''});vit();skills();if(ak&&key===ak)onRoll(v,r,evApi())}
+ const r=own!==null?own:handle(v);if(own===null)checkFumble(v,r);put({u:myId(),n:myName(),t:v,r:r||''});if(r)setTimeout(()=>{vit();skills()},ROLL_MS);else{vit();skills()}   // HP・SANの表示も、結果を見せるときに合わせる
+  if(ak&&key===ak)onRoll(v,r,evApi())}
 function send(){const v=$('cinp').value.trim();if(!v)return;$('cinp').value='';sendText(v)}
 function leaveRoom(){$('chat-layout').hidden=true;$('gate').hidden=false;$('ctyp').hidden=true;key=null;ak=null;sk=null;stopShare()}
 // 完結編イベント用: 入室した部屋(k)に書き込む。途中で退室していても、別の部屋に混ざらない

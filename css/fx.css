@@ -315,6 +315,18 @@ button{-webkit-user-select:none;user-select:none}
 .pv-av{display:flex;justify-content:center;margin-bottom:8px}.pv-av .av-lg{width:96px;height:96px}.pv-av .av-lg svg{width:48px;height:48px}
 .pv-win h2{margin:6px 0;word-break:break-all}.pv-bio{white-space:pre-wrap;word-break:break-word;text-align:left;margin:10px 0;line-height:1.7}
 .clk{cursor:pointer}.who.clk:hover{text-decoration:underline}.av.clk:focus-visible,.who.clk:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+/* ===== ダイスの「間」と振った人の名前 / スマホのキーボード追従(ユーザー指示)=====
+   ・結果の上に「名前 の結果」を付け、結果が出るまでは「ダイスを振っています…」(js/chat.js・js/dice-view.js。長さは js/motion.js の ROLL_MS)
+   ・スマホで入力欄(#cinp・#dinp)を押してキーボードが出ている間だけ <html class="kb-on">。画面を、見えている範囲(--vvh)に収め、ずれ(--vvt)に追従する(js/motion.js の initKeyboard) */
+.res-who{display:block;font-size:12px;color:var(--muted);margin-bottom:2px}
+.rolling{color:var(--muted);animation:rollpulse .9s ease-in-out infinite alternate}
+.res-body{white-space:pre-wrap;overflow-wrap:anywhere}
+@keyframes rollpulse{from{opacity:.4}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){.rolling{animation:none}}
+@media (max-width:760px){
+ html.kb-on body{position:fixed;top:0;left:0;right:0;height:var(--vvh);min-height:0;overflow:hidden;transform:translateY(var(--vvt,0px))}
+ html.kb-on .layout{height:calc(var(--vvh) - 70px);min-height:0}
+}
 /* ===== やわらかさと動き(ユーザー指示: UIが固い → 角を丸く / 押したときの反応 / 画面・発言・数値の動き)=====
    ・色は、今ある変数(--accent・--glow など)だけを使う。配色(style.css の :root)と、特殊効果の @keyframes(SAN・ダイス・深淵など)には、一切触れない
    ・深淵の画面(data-view="abyss")には、画面の切り替えの動きを付けない

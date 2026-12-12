@@ -325,8 +325,9 @@ button{-webkit-user-select:none;user-select:none}
 @media (prefers-reduced-motion:reduce){.rolling{animation:none}}
 @media (max-width:760px){
  html.kb-on .layout{height:calc(var(--vvh) - 70px);min-height:0}   /* 見えている高さに収める(部屋名の行も、この中) */
+ html.kb-on body{overflow:hidden;overscroll-behavior:none}   /* キーボード中は、ページ自体を動かさない(iPhoneが、入力欄を見せようとして勝手にスクロールするのを止める) */
  html.kb-on main{top:var(--vvt,0px)}   /* 見える範囲が上にずれたぶん、本体も下げる(main は position:relative) */
- html.kb-on .mob-menu,html.kb-on .theme{top:calc(12px + var(--vvt,0px))}   /* 画面に固定のボタン(サイドバーを開く・ダークモード)は、元の位置に置き去りになるので、同じぶん動かす */
+ .mob-menu,.theme{translate:0 var(--vvt,0px)}   /* 画面に固定のボタン(サイドバーを開く・ダークモード)は、見える範囲がずれると置き去りになるので、いつも同じぶん動かして、画面の上部に出す(キーボードのときだけでなく、常に)。translate は transform と別の指定なので、ボタンを押したときの動きとぶつからない */
 }
 /* ===== やわらかさと動き(ユーザー指示: UIが固い → 角を丸く / 押したときの反応 / 画面・発言・数値の動き)=====
    ・色は、今ある変数(--accent・--glow など)だけを使う。配色(style.css の :root)と、特殊効果の @keyframes(SAN・ダイス・深淵など)には、一切触れない

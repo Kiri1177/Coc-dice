@@ -34,7 +34,7 @@ function initKeyboard(){
  const apply=()=>{
   const want=window.innerWidth<=760&&typing()&&(window.innerHeight-vv.height>100);   // 100px以上縮んでいたら、キーボードが出ているとみなす
   const keep=logs().map(l=>[l,near(l)]);
-  if(want){root.style.setProperty('--vvh',vv.height+'px');root.style.setProperty('--vvt',vv.offsetTop+'px')}
+  if(want){root.style.setProperty('--vvh',vv.height+'px');root.style.setProperty('--vvt',vv.offsetTop+'px');if(window.scrollY>0)window.scrollTo(0,0)}   // ページ自体が動いていたら戻す(動いたままだと、上の部品が、ずれて見える)
   if(want!==on){on=want;root.classList.toggle('kb-on',want)}
   keep.forEach(([l,n])=>{if(n)l.scrollTop=1e9})};   // 高さが変わっても、末尾を見ていたなら末尾のまま
  vv.addEventListener('resize',apply);vv.addEventListener('scroll',apply);

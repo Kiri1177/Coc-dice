@@ -20,11 +20,30 @@ export const ROLL_MS=800;
 // 見た目は css/fx.css の「kb-on」。実機で確かめるときは、アドレスの最後に ?kbdebug=1 を付けると、数値が画面に出る
 export const KB_VER=4;
 export function initKeyboard(){
- const vv=window.visualViewport;if(!vv||typeof document==='undefined'||!document.documentElement)return;
- const root=document.documentElement,raf=typeof requestAnimationFrame==='function'?requestAnimationFrame:null;let on=false,lastT=null,lastH=null,rafId=0,idleUntil=0;
+ if(typeof document==='undefined'||!document.documentElement)return;
+ let on=false;   // キーボード中(スマホ幅で、チャット・ダイスの入力欄にいる間)
+ // ---- 指のドラッグで、部屋ごと動かない ----
+ // 動かせるのは、スクロールできる要素(チャットログ・ツールの欄など)の中だけ。それ以外(上のバー・入力欄まわり・ログの端でさらに引っぱる)は、ページが動いてしまうので、受け付けない。
+ // 対象: スマホ幅で、チャット・ダイスの部屋の中、またはキーボード中。横の動き・2本指(拡大)には触らない
+ let tx=0,ty=0;
+ const scrollable=el=>{const cs=window.getComputedStyle?window.getComputedStyle(el):null,oy=cs?cs.overflowY:'';return (oy==='auto'||oy==='scroll')&&el.scrollHeight>el.clientHeight+1};
+ const inRoom=el=>!!(el&&el.closest&&el.closest('#chat-layout,#dice-layout'));
+ document.addEventListener('touchstart',e=>{const t=e.touches&&e.touches[0];if(t){tx=t.clientX;ty=t.clientY}},{passive:true});
+ document.addEventListener('touchmove',e=>{
+  if(window.innerWidth>760||!e.touches||e.touches.length!==1||!(on||inRoom(e.target)))return;
+  const t=e.touches[0],dx=t.clientX-tx,dy=t.clientY-ty;if(Math.abs(dx)>Math.abs(dy))return;
+  let el=e.target;while(el&&el!==document.body&&el!==document.documentElement&&!scrollable(el))el=el.parentElement;
+  if(!el||el===document.body||el===document.documentElement){e.preventDefault();return}   // スクロールできる所が無い=ページを動かそうとしている
+  if((dy>0&&el.scrollTop<=0)||(dy<0&&el.scrollTop+el.clientHeight>=el.scrollHeight-1))e.preventDefault()   // 端でさらに引っぱると、ページが動くので止める
+ },{passive:false});
+ const vv=window.visualViewport;if(!vv)return;
+ const root=document.documentElement,raf=typeof requestAnimationFrame==='function'?requestAnimationFrame:null;let lastT=null,lastH=null,rafId=0,idleUntil=0;
  const logs=()=>['clog','dlog'].map(i=>document.getElementById(i)).filter(Boolean);
  const typing=()=>{const a=document.activeElement;return !!a&&(a.id==='cinp'||a.id==='dinp')};
- const near=l=>l.scrollHeight-l.scrollTop-l.clientHeight<80;
+ const lastCH=new Map();   // ログごとの、前に見た高さ
+ // ログの高さが変わったとき(キーボードで縮む・閉じて戻る)だけ、下の端に見えていた発言が、そのまま下の端に残るよう、スクロール位置をずらす。
+ // (前の版は、毎フレーム「末尾の近くなら末尾へ戻す」としていたため、下の端から上へスクロールしようとしても引き戻され、スクロールできなかった)
+ const anchor=()=>logs().forEach(l=>{const ch=l.clientHeight,p=lastCH.get(l);lastCH.set(l,ch);if(!p||!ch||p===ch)return;l.scrollTop=Math.max(0,l.scrollTop+(p-ch))});
  const nowMs=()=>(typeof performance!=='undefined'&&performance.now)?performance.now():Date.now();
  const dbg=/[?&]kbdebug\b/.test((window.location&&window.location.search)||'');let dbgEl=null;
  const showDbg=()=>{if(!dbg||!document.body||!document.createElement)return;
@@ -34,11 +53,10 @@ export function initKeyboard(){
   const mobile=window.innerWidth<=760,top=mobile?Math.round(vv.offsetTop):0;
   if(top!==lastT){lastT=top;root.style.setProperty('--vvt',top+'px')}   // ②
   const want=mobile&&typing();   // スマホ幅で、チャット・ダイスの入力欄にいる間。キーボードが出たかを高さで判定すると、iPhoneで外れて、ルーム名の行などが動かなかった(ユーザー報告)ため、判定しない。キーボードが無ければ、見える高さ=ふだんの高さなので、害はない
-  const keep=logs().map(l=>[l,near(l)]);
   if(want){const h=Math.round(vv.height);if(h!==lastH){lastH=h;root.style.setProperty('--vvh',h+'px')}}
   if(want!==on){on=want;root.classList.toggle('kb-on',want)}
   if(on&&window.scrollY>0)window.scrollTo(0,0);   // ③ ページ自体が動いていたら戻す
-  keep.forEach(([l,n])=>{if(n)l.scrollTop=1e9});   // 高さが変わっても、末尾を見ていたなら末尾のまま
+  anchor();   // 押す前に見ていた位置を保つ
   showDbg()};
  const loop=()=>{rafId=0;apply();if(typing()||on||nowMs()<idleUntil)rafId=raf(loop)};   // ① 毎フレーム
  const kick=(ms)=>{idleUntil=Math.max(idleUntil,nowMs()+(ms||800));if(raf&&!rafId)rafId=raf(loop)};

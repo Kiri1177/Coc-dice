@@ -11,7 +11,8 @@ let key=null,nick='',roomLabel='',ak=null,sk=null;   // sk: 自分の記録の�
 function hash(s){let x=5381;for(const c of s)x=((x<<5)+x+c.charCodeAt(0))>>>0;return x.toString(36)}
 // ---- 端末をまたぐ共有(js/firebase-config.js に設定があるときだけ。物語の部屋は共有しない) ----
 let netOff=null,netKey=null,netId=null,netVer=0;
-let shownKey='',shownLast='';   // 前に描いた部屋と、その最後の発言のid(新しく増えた発言だけを、ふわっと出すため)
+let fresh=true,shownKey='',shownLast='';   // fresh: 部屋を開いた直後(最初の描画は、必ず末尾から)
+   // 前に描いた部屋と、その最後の発言のid(新しく増えた発言だけを、ふわっと出すため)
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 function setNet(st){const e=$('netState');e.textContent=st==='ok'?'リアルタイム共有中':st==='connecting'?'共有: 接続中…':st==='err'?'共有できません(この端末だけに保存されます)':'';e.dataset.st=st}
 function stopShare(){netVer++;if(netOff){netOff();netOff=null}netKey=null;netId=null;setNet('')}
@@ -39,7 +40,9 @@ function rollLeft(m,isNew){if(!m.r||!m.i)return 0;let t=rollAt.get(m.i);
   return Math.max(0,t-Date.now())}
 function newFrom(ms){if(shownKey!==key)return ms.length;if(!shownLast)return 0;const j=ms.findIndex(x=>x.i===shownLast);return j<0?ms.length:j+1}
 function clk(el,f){el.classList.add('clk');el.tabIndex=0;el.setAttribute('role','button');el.setAttribute('aria-label','プロフィールを見る');el.addEventListener('click',f);el.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();f()}})}   // 名前・アイコンを押すとプロフィールが開く
- function render(){const box=$('clog');box.textContent='';const ms=msgs(),from=newFrom(ms);
+ function render(){const box=$('clog');
+ const sameRoom=!fresh&&shownKey===key,sh0=box.scrollHeight,st0=box.scrollTop,ch0=box.clientHeight;   // 読んでいる途中の位置を覚える(再描画で、末尾へ飛ばされないように)
+ box.textContent='';const ms=msgs(),from=newFrom(ms);
  fetchAvatars(ms.map(m=>m.p).filter(Boolean));   // 公開されている相手の画像を、まとめて取りに行く(読み込めたら描き直す)
  ms.forEach((m,idx)=>{const mine=m.u===myId()||m.u===nick,plain=!m.c&&!!m.n;
   const d=document.createElement('div');d.className='msg'+(plain?' line '+(mine?'me':'them'):(mine?' me':''))+(m.c?' '+m.c:'')+(idx>=from?' msg-in':'');
@@ -61,8 +64,9 @@ function clk(el,f){el.classList.add('clk');el.tabIndex=0;el.setAttribute('role',
   }
   box.append(d)});
  shownKey=key;shownLast=ms.length?(ms[ms.length-1].i||''):'';
- box.scrollTop=1e9;if(window.lucide&&window.lucide.createIcons)window.lucide.createIcons()}
-function enter(k,label,spec){nick=($('nick').value.trim()||displayName()).slice(0,20);if(nick!==displayName())setProfile({name:nick});try{localStorage.setItem('coc_nick',nick)}catch(e){}key=k;roomLabel=label;
+ const lastMine=ms.length>0&&ms[ms.length-1].u===myId(),reading=sameRoom&&!lastMine&&[sh0,st0,ch0].every(v=>typeof v==='number')&&sh0-st0-ch0>=80;   // 上のほうを読んでいる(末尾から80px以上上)ときは、新しい発言や結果の表示で、位置を動かさない。自分が送ったときと、部屋を開いたときは、末尾へ
+ box.scrollTop=reading?st0:1e9;fresh=false;if(window.lucide&&window.lucide.createIcons)window.lucide.createIcons()}
+function enter(k,label,spec){fresh=true;nick=($('nick').value.trim()||displayName()).slice(0,20);if(nick!==displayName())setProfile({name:nick});try{localStorage.setItem('coc_nick',nick)}catch(e){}key=k;roomLabel=label;
  $('gate').hidden=true;$('chat-layout').hidden=false;$('roomLabel').textContent=label;render();side();if(spec)startShare(k,spec);else stopShare()}
 function side(){const sel=$('pc');sel.textContent='';const o0=new Option('キャラなし / KP',-1);sel.add(o0);S.lib.forEach((c,i)=>sel.add(new Option(c.name,i)));sel.value=S.active;vit();skills()}
 function vit(){const box=$('vitals');box.textContent='';const c=cur();if(!c){return}const mx=statMax(c);

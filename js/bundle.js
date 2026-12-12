@@ -30,11 +30,30 @@ const ROLL_MS=800;
 // 見た目は css/fx.css の「kb-on」。実機で確かめるときは、アドレスの最後に ?kbdebug=1 を付けると、数値が画面に出る
 const KB_VER=4;
 function initKeyboard(){
- const vv=window.visualViewport;if(!vv||typeof document==='undefined'||!document.documentElement)return;
- const root=document.documentElement,raf=typeof requestAnimationFrame==='function'?requestAnimationFrame:null;let on=false,lastT=null,lastH=null,rafId=0,idleUntil=0;
+ if(typeof document==='undefined'||!document.documentElement)return;
+ let on=false;   // キーボード中(スマホ幅で、チャット・ダイスの入力欄にいる間)
+ // ---- 指のドラッグで、部屋ごと動かない ----
+ // 動かせるのは、スクロールできる要素(チャットログ・ツールの欄など)の中だけ。それ以外(上のバー・入力欄まわり・ログの端でさらに引っぱる)は、ページが動いてしまうので、受け付けない。
+ // 対象: スマホ幅で、チャット・ダイスの部屋の中、またはキーボード中。横の動き・2本指(拡大)には触らない
+ let tx=0,ty=0;
+ const scrollable=el=>{const cs=window.getComputedStyle?window.getComputedStyle(el):null,oy=cs?cs.overflowY:'';return (oy==='auto'||oy==='scroll')&&el.scrollHeight>el.clientHeight+1};
+ const inRoom=el=>!!(el&&el.closest&&el.closest('#chat-layout,#dice-layout'));
+ document.addEventListener('touchstart',e=>{const t=e.touches&&e.touches[0];if(t){tx=t.clientX;ty=t.clientY}},{passive:true});
+ document.addEventListener('touchmove',e=>{
+  if(window.innerWidth>760||!e.touches||e.touches.length!==1||!(on||inRoom(e.target)))return;
+  const t=e.touches[0],dx=t.clientX-tx,dy=t.clientY-ty;if(Math.abs(dx)>Math.abs(dy))return;
+  let el=e.target;while(el&&el!==document.body&&el!==document.documentElement&&!scrollable(el))el=el.parentElement;
+  if(!el||el===document.body||el===document.documentElement){e.preventDefault();return}   // スクロールできる所が無い=ページを動かそうとしている
+  if((dy>0&&el.scrollTop<=0)||(dy<0&&el.scrollTop+el.clientHeight>=el.scrollHeight-1))e.preventDefault()   // 端でさらに引っぱると、ページが動くので止める
+ },{passive:false});
+ const vv=window.visualViewport;if(!vv)return;
+ const root=document.documentElement,raf=typeof requestAnimationFrame==='function'?requestAnimationFrame:null;let lastT=null,lastH=null,rafId=0,idleUntil=0;
  const logs=()=>['clog','dlog'].map(i=>document.getElementById(i)).filter(Boolean);
  const typing=()=>{const a=document.activeElement;return !!a&&(a.id==='cinp'||a.id==='dinp')};
- const near=l=>l.scrollHeight-l.scrollTop-l.clientHeight<80;
+ const lastCH=new Map();   // ログごとの、前に見た高さ
+ // ログの高さが変わったとき(キーボードで縮む・閉じて戻る)だけ、下の端に見えていた発言が、そのまま下の端に残るよう、スクロール位置をずらす。
+ // (前の版は、毎フレーム「末尾の近くなら末尾へ戻す」としていたため、下の端から上へスクロールしようとしても引き戻され、スクロールできなかった)
+ const anchor=()=>logs().forEach(l=>{const ch=l.clientHeight,p=lastCH.get(l);lastCH.set(l,ch);if(!p||!ch||p===ch)return;l.scrollTop=Math.max(0,l.scrollTop+(p-ch))});
  const nowMs=()=>(typeof performance!=='undefined'&&performance.now)?performance.now():Date.now();
  const dbg=/[?&]kbdebug\b/.test((window.location&&window.location.search)||'');let dbgEl=null;
  const showDbg=()=>{if(!dbg||!document.body||!document.createElement)return;
@@ -44,11 +63,10 @@ function initKeyboard(){
   const mobile=window.innerWidth<=760,top=mobile?Math.round(vv.offsetTop):0;
   if(top!==lastT){lastT=top;root.style.setProperty('--vvt',top+'px')}   // ②
   const want=mobile&&typing();   // スマホ幅で、チャット・ダイスの入力欄にいる間。キーボードが出たかを高さで判定すると、iPhoneで外れて、ルーム名の行などが動かなかった(ユーザー報告)ため、判定しない。キーボードが無ければ、見える高さ=ふだんの高さなので、害はない
-  const keep=logs().map(l=>[l,near(l)]);
   if(want){const h=Math.round(vv.height);if(h!==lastH){lastH=h;root.style.setProperty('--vvh',h+'px')}}
   if(want!==on){on=want;root.classList.toggle('kb-on',want)}
   if(on&&window.scrollY>0)window.scrollTo(0,0);   // ③ ページ自体が動いていたら戻す
-  keep.forEach(([l,n])=>{if(n)l.scrollTop=1e9});   // 高さが変わっても、末尾を見ていたなら末尾のまま
+  anchor();   // 押す前に見ていた位置を保つ
   showDbg()};
  const loop=()=>{rafId=0;apply();if(typing()||on||nowMs()<idleUntil)rafId=raf(loop)};   // ① 毎フレーム
  const kick=(ms)=>{idleUntil=Math.max(idleUntil,nowMs()+(ms||800));if(raf&&!rafId)rafId=raf(loop)};
@@ -1314,7 +1332,8 @@ let key=null,nick='',roomLabel='',ak=null,sk=null;   // sk: 自分の記録の�
 function hash(s){let x=5381;for(const c of s)x=((x<<5)+x+c.charCodeAt(0))>>>0;return x.toString(36)}
 // ---- 端末をまたぐ共有(js/firebase-config.js に設定があるときだけ。物語の部屋は共有しない) ----
 let netOff=null,netKey=null,netId=null,netVer=0;
-let shownKey='',shownLast='';   // 前に描いた部屋と、その最後の発言のid(新しく増えた発言だけを、ふわっと出すため)
+let fresh=true,shownKey='',shownLast='';   // fresh: 部屋を開いた直後(最初の描画は、必ず末尾から)
+   // 前に描いた部屋と、その最後の発言のid(新しく増えた発言だけを、ふわっと出すため)
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 function setNet(st){const e=$('netState');e.textContent=st==='ok'?'リアルタイム共有中':st==='connecting'?'共有: 接続中…':st==='err'?'共有できません(この端末だけに保存されます)':'';e.dataset.st=st}
 function stopShare(){netVer++;if(netOff){netOff();netOff=null}netKey=null;netId=null;setNet('')}
@@ -1342,7 +1361,9 @@ function rollLeft(m,isNew){if(!m.r||!m.i)return 0;let t=rollAt.get(m.i);
   return Math.max(0,t-Date.now())}
 function newFrom(ms){if(shownKey!==key)return ms.length;if(!shownLast)return 0;const j=ms.findIndex(x=>x.i===shownLast);return j<0?ms.length:j+1}
 function clk(el,f){el.classList.add('clk');el.tabIndex=0;el.setAttribute('role','button');el.setAttribute('aria-label','プロフィールを見る');el.addEventListener('click',f);el.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();f()}})}   // 名前・アイコンを押すとプロフィールが開く
- function render(){const box=$('clog');box.textContent='';const ms=msgs(),from=newFrom(ms);
+ function render(){const box=$('clog');
+ const sameRoom=!fresh&&shownKey===key,sh0=box.scrollHeight,st0=box.scrollTop,ch0=box.clientHeight;   // 読んでいる途中の位置を覚える(再描画で、末尾へ飛ばされないように)
+ box.textContent='';const ms=msgs(),from=newFrom(ms);
  fetchAvatars(ms.map(m=>m.p).filter(Boolean));   // 公開されている相手の画像を、まとめて取りに行く(読み込めたら描き直す)
  ms.forEach((m,idx)=>{const mine=m.u===myId()||m.u===nick,plain=!m.c&&!!m.n;
   const d=document.createElement('div');d.className='msg'+(plain?' line '+(mine?'me':'them'):(mine?' me':''))+(m.c?' '+m.c:'')+(idx>=from?' msg-in':'');
@@ -1364,8 +1385,9 @@ function clk(el,f){el.classList.add('clk');el.tabIndex=0;el.setAttribute('role',
   }
   box.append(d)});
  shownKey=key;shownLast=ms.length?(ms[ms.length-1].i||''):'';
- box.scrollTop=1e9;if(window.lucide&&window.lucide.createIcons)window.lucide.createIcons()}
-function enter(k,label,spec){nick=($('nick').value.trim()||displayName()).slice(0,20);if(nick!==displayName())setProfile({name:nick});try{localStorage.setItem('coc_nick',nick)}catch(e){}key=k;roomLabel=label;
+ const lastMine=ms.length>0&&ms[ms.length-1].u===myId(),reading=sameRoom&&!lastMine&&[sh0,st0,ch0].every(v=>typeof v==='number')&&sh0-st0-ch0>=80;   // 上のほうを読んでいる(末尾から80px以上上)ときは、新しい発言や結果の表示で、位置を動かさない。自分が送ったときと、部屋を開いたときは、末尾へ
+ box.scrollTop=reading?st0:1e9;fresh=false;if(window.lucide&&window.lucide.createIcons)window.lucide.createIcons()}
+function enter(k,label,spec){fresh=true;nick=($('nick').value.trim()||displayName()).slice(0,20);if(nick!==displayName())setProfile({name:nick});try{localStorage.setItem('coc_nick',nick)}catch(e){}key=k;roomLabel=label;
  $('gate').hidden=true;$('chat-layout').hidden=false;$('roomLabel').textContent=label;render();side();if(spec)startShare(k,spec);else stopShare()}
 function side(){const sel=$('pc');sel.textContent='';const o0=new Option('キャラなし / KP',-1);sel.add(o0);S.lib.forEach((c,i)=>sel.add(new Option(c.name,i)));sel.value=S.active;vit();skills()}
 function vit(){const box=$('vitals');box.textContent='';const c=cur();if(!c){return}const mx=statMax(c);

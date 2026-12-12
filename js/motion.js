@@ -33,7 +33,7 @@ export function initKeyboard(){
  const apply=()=>{
   const mobile=window.innerWidth<=760,top=mobile?Math.round(vv.offsetTop):0;
   if(top!==lastT){lastT=top;root.style.setProperty('--vvt',top+'px')}   // ②
-  const want=mobile&&typing()&&(window.innerHeight-vv.height>100);   // 100px以上縮んでいたら、キーボードが出ているとみなす
+  const want=mobile&&typing();   // スマホ幅で、チャット・ダイスの入力欄にいる間。キーボードが出たかを高さで判定すると、iPhoneで外れて、ルーム名の行などが動かなかった(ユーザー報告)ため、判定しない。キーボードが無ければ、見える高さ=ふだんの高さなので、害はない
   const keep=logs().map(l=>[l,near(l)]);
   if(want){const h=Math.round(vv.height);if(h!==lastH){lastH=h;root.style.setProperty('--vvh',h+'px')}}
   if(want!==on){on=want;root.classList.toggle('kb-on',want)}

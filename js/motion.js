@@ -9,6 +9,12 @@ export function tweenNum(el,key,v,fmt){const f=fmt||String,old=seen[key];seen[ke
  const step=t=>{const p=Math.min(1,Math.max(0,((t||t0)-t0)/dur));el.textContent=f(p>=1?v:Math.round(old+(v-old)*(1-Math.pow(1-p,3))));if(p<1)requestAnimationFrame(step)};
  requestAnimationFrame(step)}
 
+// タッチ操作の端末(スマホ・タブレット)か。Enterキーの扱いを変えるために使う(スマホには Shift+Enter が無いので、Enterを改行にする)
+export const isTouch=()=>!!(window.matchMedia&&window.matchMedia('(hover: none) and (pointer: coarse)').matches);
+// 入力欄(textarea)を、改行したぶん、最大 max px まで縦に伸ばす。戻すときは、el.style.height='' にする
+export function autoGrow(el,max){if(!el||!el.addEventListener)return;const m=max||120;
+ el.addEventListener('input',()=>{el.style.height='';const h=el.scrollHeight;if(h>el.clientHeight+1)el.style.height=Math.min(h+2,m)+'px'})}
+
 // ダイスの「間」: 出目を計算してから、結果を見せるまでの時間(ms)。この間は「ダイスを振っています…」と、振った人の名前だけを見せる
 export const ROLL_MS=800;
 

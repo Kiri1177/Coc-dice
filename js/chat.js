@@ -3,6 +3,7 @@ import {renderHelp} from './help.js';
 import {checkFumble} from './san-meter.js';
 import {configured,roomId,connect,send as netSend} from './net.js';
 import {ROLL_MS} from './motion.js';
+import {isTouch,autoGrow} from './motion.js';
 import {displayName,fullName,avatarSpec,avatarNode,publicUid,fetchAvatars,setProfile,myId,ownImg,canImage,showProfile} from './profile.js';
 import {abyssEntry,firstEntry,startEvent,startSystem,startSelf,startTamper,selfSan,selfRoom,onRoll} from './abyss.js';
 import {tweenNum} from './motion.js';
@@ -80,7 +81,7 @@ function skills(){const box=$('skills');box.textContent='';const c=cur();if(!c)r
 function sendText(v){const own=sk&&key===sk?selfSan(v):null;   // 自分の記録の部屋では san-3 などが、サイト側のSANを動かす
  const r=own!==null?own:handle(v);if(own===null)checkFumble(v,r);put({u:myId(),n:myName(),t:v,r:r||''});if(r)setTimeout(()=>{vit();skills()},ROLL_MS);else{vit();skills()}   // HP・SANの表示も、結果を見せるときに合わせる
   if(ak&&key===ak)onRoll(v,r,evApi())}
-function send(){const v=$('cinp').value.trim();if(!v)return;$('cinp').value='';sendText(v)}
+function send(){const v=$('cinp').value.trim();if(!v)return;$('cinp').value='';$('cinp').style.height='';sendText(v)}   // 送ったら、伸びた入力欄を元の高さへ
 function leaveRoom(){$('chat-layout').hidden=true;$('gate').hidden=false;$('ctyp').hidden=true;key=null;ak=null;sk=null;stopShare()}
 // 完結編イベント用: 入室した部屋(k)に書き込む。途中で退室していても、別の部屋に混ざらない
 function evApi(){const k=key;return{
@@ -110,6 +111,7 @@ export function init(){renderHelp($('helpChat'),{use,run});{const dn=displayName
  $('goOpen').addEventListener('click',()=>enter('open','オープンチャット',{open:true}));
  $('leave').addEventListener('click',leaveRoom);
  $('pc').addEventListener('change',e=>{S.active=+e.target.value;save();vit();skills()});$('skf').addEventListener('input',skills);
- $('csend').addEventListener('click',send);$('cinp').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}});
+ $('csend').addEventListener('click',send);$('cinp').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&!isTouch()){e.preventDefault();send()}});   // パソコン: Enterで送信(Shift+Enterで改行)。スマホ(タッチ操作)は、Shift+Enter が無いので、Enterは改行、送信はボタン
+ autoGrow($('cinp'));
  window.addEventListener('storage',e=>{if(key&&e.key==='coc_chat_'+key)render()});
  document.addEventListener('view',e=>{if(e.detail==='chat'&&key)side()})}

@@ -166,6 +166,13 @@
     <form id="acctRename" novalidate><label>ユーザー名<input id="acctNewName" maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false"></label><button class="ghost" id="acctRenameGo" type="submit">変更</button></form>
     <button class="ghost" id="acctLogout" type="button">ログアウト</button>
     <div id="acctSwitchBox" hidden><p class="small muted">別のアカウントに切り替える</p><div class="acct-list" id="acctSwitch"></div></div>
+    <div class="mp-line" id="lineBox" hidden>
+      <h4>LINEボットと連携</h4>
+      <p class="small muted" id="lineState"></p>
+      <div id="lineCodeBox" hidden><p class="small">LINEのボットに、<b>1対1のトーク</b>で、次のように送ってください(約10分有効)</p><p class="line-code"><span>連携 </span><b id="lineCode"></b></p><p class="small muted" id="lineLeft"></p></div>
+      <div class="acct-more"><button class="btn" id="lineIssue" type="button">連携コードを発行</button><button class="ghost" id="lineUnlink" type="button" hidden>連携を解除</button></div>
+      <p class="small" id="lineMsg" role="status" aria-live="polite"></p>
+    </div>
   </div>
   <p class="small" id="acctMsg" role="status" aria-live="polite"></p>
 </div>

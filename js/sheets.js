@@ -64,13 +64,13 @@ async function pushNow(id){const u=uidNow(),s=sheets.find(x=>x.id===id);if(!u||!
  try{const d=await database();await d.ref('users/'+u+'/sheets/'+id).set(JSON.stringify(s));s.sy=1;store();setSync('アカウントに保存しました。別の端末でも使えます。',false)}catch(e){setSync(errText(e),true)}}   // sy(サーバーに置いた印)は、書き込みが成功してから付ける。失敗したのに付けると、あとで「他の端末で消された」と取り違えてしまう
 async function removeRemote(s){const u=uidNow();if(!s||!u||s.owner!==u||!configured())return;writeDel(u,[...new Set([...readDel(u),s.id])]);   // 消す印を先に残す(通信に失敗しても、次の同期で消せる)
  try{const d=await database();await d.ref('users/'+u+'/sheets/'+s.id).remove();writeDel(u,readDel(u).filter(x=>x!==s.id))}catch(e){setSync(errText(e),true)}}
-async function syncDown(){const u=uidNow();if(!u||!configured()||syncBusy)return;syncBusy=true;setSync('同期しています…',false);
+async function syncDown(quiet){const u=uidNow();if(!u||!configured()||syncBusy)return;syncBusy=true;if(!quiet)setSync('同期しています…',false);   // quiet: 自動の取り込み(LINE連携中)。メッセージは、失敗したときだけ
  try{const d=await database(),snap=await d.ref('users/'+u+'/sheets').once('value'),remote=parseRemote(snap.val());
   load();const plan=planSync([...sheets,...hidden],remote,u,readDel(u));
   sheets=plan.sheets.filter(s=>isVisible(s,u));hidden=plan.sheets.filter(s=>!isVisible(s,u));remapEd();store();closeIfGone();
   const still=[];for(const id of plan.remove){try{await d.ref('users/'+u+'/sheets/'+id).remove()}catch(e){still.push(id)}}writeDel(u,still);
   for(const id of plan.up)await pushNow(id);
-  setSync('同期しました。別の端末でも使えます。',false)}
+  if(!quiet)setSync('同期しました。別の端末でも使えます。',false)}
  catch(e){setSync(errText(e),true)}finally{syncBusy=false}}
 function claimAll(u){const r=claimUnowned([...sheets,...hidden],u,Date.now());sheets=r.sheets.filter(s=>isVisible(s,u));hidden=r.sheets.filter(s=>!isVisible(s,u));remapEd();store();r.ids.forEach(queuePush)}
 async function onAccount(){load();const u=uidNow();
@@ -161,4 +161,5 @@ export function init(){load();
  $('sync-now').addEventListener('click',()=>syncDown().then(refreshList));
  $('sync-claim').addEventListener('click',async()=>{const u=uidNow();if(!u)return;claimAll(u);try{localStorage.removeItem(NOK(u))}catch(e){}await syncDown();refreshList()});
  document.addEventListener('account:change',onAccount);
+ document.addEventListener('sheets:refresh',()=>{if(!uidNow()||syncBusy)return;syncDown(true).then(()=>{syncToDice();refreshList()})});   // LINEで変えた HP・SAN などを、開いている間も取り込む(js/line.js が一定間隔で送る)
  list();onAccount()}

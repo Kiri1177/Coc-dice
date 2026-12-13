@@ -99,7 +99,7 @@ const FORMS=[
 const HELP_DOCS=[
  {title:"ダイス",items:[["1d100 / 2d6 / 3d6+2","汎用ダイス。1d100は決定的成功・致命的失敗を表示"],["cc / cc3","チンチロ。数字は回数(最大20)"]]},
  {title:"判定",items:[["dd60 / 6dd60","6版の成功判定(技能値60)"],["7dd60","7版の成功判定(クリティカル〜ファンブル表示)"],["dd目星 / dd目星+10","登録キャラの技能で判定。補正も可"],["12v10","能力値対抗(6版)。成功値=50+(自分-相手)×5"]]},
- {title:"キャラ",items:[["登録 (駒JSONを貼る)","ココフォリアの駒出力またはチャットパレットを登録"],["履歴","登録済みキャラの一覧"],["使用 名前","使用キャラの切り替え(番号も可)"],["確認","キャラのURLを表示"]]},
+ {title:"キャラ",items:[["登録 (駒JSONを貼る)","ココフォリアの駒出力またはチャットパレットを登録。全技能を出力すること(技能40件未満は弾かれる。技能が少ないキャラは「キャラシ作成・管理」で登録)"],["履歴","登録済みキャラの一覧"],["使用 名前","使用キャラの切り替え(番号も可)"],["確認","キャラのURLを表示"]]},
  {title:"ステータス",items:[["ステータス","HP・MP・SANと能力値を表示"],["san-1d3 / hp+2 / mp=5","増減・設定。ダイスも可"]]},
  {title:"行動順",items:[["開始 A B 自分","DEX順の行動順を作る(名前は登録キャラ)"],["終了","次の手番へ"],["A 追加 / ボス追加 名前 DEX / 除外 名前","途中参加・NPC・除外"],["戦闘終了","行動順を消す"]]},
  {title:"その他",items:[["発狂表","一時的狂気・不定の狂気の症状表"],["make","6版キャラのランダム作成"]]}
@@ -126,7 +126,7 @@ M['dice-core']=(function(){
 
 var MAX_CC=20, MAX_LIB=10, AB=['STR','CON','POW','DEX','APP','SIZ','INT','EDU'];
 var HELP=[['cc / cc3','チンチロ(回数指定、最大20)'],['dd(60)','CoC6版の成功判定'],['7dd(60)','CoC7版の成功判定'],['2d6 / 3d6+2','汎用ダイス。1d100は決定的成功・致命的失敗を表示'],
-['登録','「登録」の後ろにココフォリアの駒出力(またはいあきゃらのチャットパレット)を貼る。改行して貼ってOK'],['確認','登録キャラのURLを表示'],['ステータス','HP・MP・SANと能力値を表示'],['san-3','HP・MP・SANの増減。hp+2 / mp=5 / san-1d3 も可'],['履歴','保存したキャラの一覧'],['使用 名前','キャラを切り替える(番号も可)'],
+['登録','「登録」の後ろにココフォリアの駒出力(またはいあきゃらのチャットパレット)を貼る。改行して貼ってOK。全技能を出力すること(技能が40件未満だと、出力漏れとして弾かれる)'],['確認','登録キャラのURLを表示'],['ステータス','HP・MP・SANと能力値を表示'],['san-3','HP・MP・SANの増減。hp+2 / mp=5 / san-1d3 も可'],['履歴','保存したキャラの一覧'],['使用 名前','キャラを切り替える(番号も可)'],
 ['dd目星','登録した技能で判定。dd 目星+10 のように補正も可'],['開始 A B 自分','行動順(DEX順)を作って一番手を指名。名前は保存キャラ。「自分」は使用中のキャラ'],['終了','次の人の手番へ'],['A 自分 追加','途中参加をDEX順に追加'],['ボス追加 名前 DEX','NPCを行動順に追加'],['除外 名前','行動順から外す(番号も可)'],['戦闘終了','行動順を消す'],['発狂表','一時的狂気・不定の狂気の症状表'],['12v10','能力値対抗(CoC6版)。成功値=50+(自分-相手)×5'],['make','CoC6版のキャラシをランダム作成'],['clear','画面のログを消す']];
 function buildHelp(){return HELP.map(function(h){return h[0]+'\n　'+h[1]}).join('\n\n')}
 
@@ -182,12 +182,14 @@ function parseCoco(body){var obj;try{obj=JSON.parse(body)}catch(e){return null}v
  (d.status||[]).forEach(function(s){var l=String(s.label).normalize('NFKC').toUpperCase();if(l==='正気度'||l==='SAN値')l='SAN';var v=Number(s.value);if(!isNaN(v))st[l]=v;var m=Number(s.max);if(s.max!=null&&s.max!==''&&!isNaN(m))mx[l]=m});
  (d.params||[]).forEach(function(p){var k=String(p.label).normalize('NFKC').toUpperCase(),v=parseInt(p.value,10);if(AB.indexOf(k)>=0&&!isNaN(v))ab[k]=v});
  return{name:d.name?String(d.name):'',url:d.externalUrl?String(d.externalUrl).trim():'',commands:String(d.commands||''),st:st,mx:mx,ab:ab}}
+var MIN_SKILLS=40;   // 「登録」で読み取れた技能(能力値×5を除く)がこれより少ないと、全技能の出力漏れとみなして登録しない(標準は6版60件・7版52件)
 function register(text){var m=String(text).trim().match(/^登録(?:[\s　]+([\s\S]*))?$/);if(!m)return null;var body=(m[1]||'').trim(),name='',url='',sk,ab={},st={},mx={};
  if(body.charAt(0)==='{'){var c=parseCoco(body);if(!c)return 'ココフォリアのデータを読み取れませんでした。コピーした内容が途中で切れていないか確認してください。';name=c.name;url=/^https?:\/\//.test(c.url)?c.url:'';ab=c.ab;st=c.st;mx=c.mx;sk=parsePalette(c.commands)}
  else{sk=parsePalette(body);AB.forEach(function(k){if(sk[k+'×5']!==undefined)ab[k]=sk[k+'×5']/5})}
  AB.forEach(function(k){if(ab[k]!==undefined&&sk[k+'×5']===undefined)sk[k+'×5']=ab[k]*5});
  var names=Object.keys(sk);if(!names.length)return '「登録」の後ろに、ココフォリアの駒出力を貼り付けてください。\n(いあきゃらのチャットパレットでも可。URLだけでは読み込めません)';
  var cnt=names.filter(function(k){return !/×5$/.test(k)}).length;
+ if(cnt<MIN_SKILLS)return '技能が'+cnt+'件しか読み取れませんでした。いあきゃらの全技能を出力すると'+MIN_SKILLS+'件以上になります。\nいあきゃらで全技能をチャバレまたはココフォリア駒出力して、もう一度「登録」で貼り付けてください。\n(この技能数で合っているキャラは、「キャラシ作成・管理」のほうで登録してください)';
  var calc=(ab.CON!==undefined&&ab.SIZ!==undefined)?Math.ceil((ab.CON+ab.SIZ)/2):undefined;
  var hp=st.HP!==undefined?st.HP:calc,mp=st.MP!==undefined?st.MP:ab.POW,san=st.SAN!==undefined?st.SAN:(ab.POW!==undefined?ab.POW*5:undefined);
  if(san!==undefined)sk['正気度']=san;
@@ -1174,13 +1176,13 @@ async function pushNow(id){const u=uidNow(),s=sheets.find(x=>x.id===id);if(!u||!
  try{const d=await database();await d.ref('users/'+u+'/sheets/'+id).set(JSON.stringify(s));s.sy=1;store();setSync('アカウントに保存しました。別の端末でも使えます。',false)}catch(e){setSync(errText(e),true)}}   // sy(サーバーに置いた印)は、書き込みが成功してから付ける。失敗したのに付けると、あとで「他の端末で消された」と取り違えてしまう
 async function removeRemote(s){const u=uidNow();if(!s||!u||s.owner!==u||!configured())return;writeDel(u,[...new Set([...readDel(u),s.id])]);   // 消す印を先に残す(通信に失敗しても、次の同期で消せる)
  try{const d=await database();await d.ref('users/'+u+'/sheets/'+s.id).remove();writeDel(u,readDel(u).filter(x=>x!==s.id))}catch(e){setSync(errText(e),true)}}
-async function syncDown(){const u=uidNow();if(!u||!configured()||syncBusy)return;syncBusy=true;setSync('同期しています…',false);
+async function syncDown(quiet){const u=uidNow();if(!u||!configured()||syncBusy)return;syncBusy=true;if(!quiet)setSync('同期しています…',false);   // quiet: 自動の取り込み(LINE連携中)。メッセージは、失敗したときだけ
  try{const d=await database(),snap=await d.ref('users/'+u+'/sheets').once('value'),remote=parseRemote(snap.val());
   load();const plan=planSync([...sheets,...hidden],remote,u,readDel(u));
   sheets=plan.sheets.filter(s=>isVisible(s,u));hidden=plan.sheets.filter(s=>!isVisible(s,u));remapEd();store();closeIfGone();
   const still=[];for(const id of plan.remove){try{await d.ref('users/'+u+'/sheets/'+id).remove()}catch(e){still.push(id)}}writeDel(u,still);
   for(const id of plan.up)await pushNow(id);
-  setSync('同期しました。別の端末でも使えます。',false)}
+  if(!quiet)setSync('同期しました。別の端末でも使えます。',false)}
  catch(e){setSync(errText(e),true)}finally{syncBusy=false}}
 function claimAll(u){const r=claimUnowned([...sheets,...hidden],u,Date.now());sheets=r.sheets.filter(s=>isVisible(s,u));hidden=r.sheets.filter(s=>!isVisible(s,u));remapEd();store();r.ids.forEach(queuePush)}
 async function onAccount(){load();const u=uidNow();
@@ -1271,9 +1273,57 @@ function init(){load();
  $('sync-now').addEventListener('click',()=>syncDown().then(refreshList));
  $('sync-claim').addEventListener('click',async()=>{const u=uidNow();if(!u)return;claimAll(u);try{localStorage.removeItem(NOK(u))}catch(e){}await syncDown();refreshList()});
  document.addEventListener('account:change',onAccount);
+ document.addEventListener('sheets:refresh',()=>{if(!uidNow()||syncBusy)return;syncDown(true).then(()=>{syncToDice();refreshList()})});   // LINEで変えた HP・SAN などを、開いている間も取り込む(js/line.js が一定間隔で送る)
  list();onAccount()}
 
 return {syncToDice,init};})();
+M['line']=(function(){
+// LINEボットとの連携(マイページの「LINEボットと連携」)
+// 流れ: ①ここで「連携コードを発行」→ Firebase の linkCodes/<コード> に {uid, exp} を置く
+//       ②LINEのボットに、1対1のトークで「連携 コード」と送る → ボット(line-bot/Firebase.gs)がコードを確かめ、結びつけて、users/<uid>/linked を true にする
+//       ③連携中は、LINEで変えた HP・MP・SAN などが、サイトのキャラシに入る。開いている間は、一定の間隔でサイトも取り込み直す(sheets.js の 'sheets:refresh')
+// 解除: users/<uid>/linked を false にする(ルール上、サイトから書けるのは false だけ)。ボット側は、数分以内に止まる
+const {configured,database}=M['net'];
+const $=i=>document.getElementById(i);
+const uidNow=()=>{try{const a=JSON.parse(localStorage.getItem('coc_account')||'null');return a&&typeof a.uid==='string'?a.uid:''}catch(e){return ''}};
+const ALPHA='ABCDEFGHJKMNPQRSTUVWXYZ23456789';   // 紛らわしい文字(0 O 1 I L)を除く。ルールの /^[A-Z2-9]{6}$/ に合う
+const CODE_MS=570000;   // 約9.5分。ルールは「いまから700秒以内」。端末の時計が少しずれていても通るよう、10分より短くしてある
+const LIVE_MS=20000;    // 連携中、サイトのキャラシを取り込み直す間隔
+const POLL_MS=4000;     // コードを発行したあと、連携できたかを見に行く間隔
+function makeCode(){const a=new Uint32Array(6),c=globalThis.crypto;if(c&&c.getRandomValues)c.getRandomValues(a);else for(let i=0;i<6;i++)a[i]=Math.floor(Math.random()*4294967296);return Array.from(a,v=>ALPHA[v%ALPHA.length]).join('')}
+let linked=false,lastCode='',codeT=0,pollT=0,liveT=0,endAt=0,busy=false;
+const say=(t,bad)=>{const m=$('lineMsg');if(!m)return;m.textContent=t||'';m.style.color=bad?'var(--bad,#c33)':''};
+const errText=e=>e&&e.code==='PERMISSION_DENIED'?'許可されませんでした。Firebaseのルールが、最新(firebase-rules.json)になっているか確認してください。':'通信できませんでした。もう一度試してください。';
+function stopCode(){clearInterval(pollT);clearInterval(codeT);pollT=codeT=0;$('lineCodeBox').hidden=true}
+function setLinked(b){linked=!!b;
+ $('lineState').textContent=linked?'連携中です。LINEでキャラを使うと、判定はこのサイトのキャラシの最新の値で行い、HP・MP・SANの増減もキャラシに反映されます。LINEで使うキャラは、LINEで「履歴」と送ると見られます。':'サイトのキャラシを、LINEのダイスボットでも使えます。連携すると、判定はサイトの最新のキャラシで行い、HP・MP・SANの増減もサイトに反映されます。';
+ $('lineIssue').textContent=linked?'別のLINEを連携するコードを発行':'連携コードを発行';$('lineUnlink').hidden=!linked;
+ clearInterval(liveT);liveT=0;if(linked)liveT=setInterval(live,LIVE_MS)}
+function live(){if(!linked||!uidNow())return;if(typeof document.visibilityState==='string'&&document.visibilityState!=='visible')return;document.dispatchEvent(new CustomEvent('sheets:refresh'))}   // 画面が見えているときだけ
+async function refresh(){const u=uidNow();$('lineBox').hidden=!(u&&configured());if(!u||!configured()){setLinked(false);stopCode();return}
+ try{const d=await database();const v=(await d.ref('users/'+u+'/linked').once('value')).val();if(uidNow()===u)setLinked(v===true)}catch(e){}}
+async function poll(){const u=uidNow();if(!u)return;
+ try{const d=await database();const v=(await d.ref('users/'+u+'/linked').once('value')).val();
+  if(v===true){stopCode();setLinked(true);say('連携しました。LINEで「履歴」と送ると、サイトのキャラシが並びます。');live()}}catch(e){}}
+function tick(){const left=Math.max(0,Math.ceil((endAt-Date.now())/1000));if(left<=0){stopCode();say('コードの期限が切れました。もう一度、発行してください。');return}
+ $('lineLeft').textContent='残り '+Math.floor(left/60)+':'+String(left%60).padStart(2,'0')}
+async function issue(){const u=uidNow();if(!u||busy)return;busy=true;$('lineIssue').disabled=true;say('');
+ try{const d=await database();
+  if(lastCode){try{await d.ref('linkCodes/'+lastCode).remove()}catch(e){}lastCode=''}   // 前のコードは、使えないようにする
+  const code=makeCode();await d.ref('linkCodes/'+code).set({uid:u,exp:Date.now()+CODE_MS});
+  lastCode=code;endAt=Date.now()+CODE_MS;$('lineCode').textContent=code;$('lineCodeBox').hidden=false;
+  clearInterval(codeT);clearInterval(pollT);tick();codeT=setInterval(tick,1000);pollT=setInterval(poll,POLL_MS)}
+ catch(e){say(errText(e),true)}finally{busy=false;$('lineIssue').disabled=false}}
+async function unlink(){const u=uidNow();if(!u||busy)return;if(typeof confirm==='function'&&!confirm('LINEボットとの連携を解除しますか?\n(LINEに取り込んだキャラは、LINEにそのまま残ります。サイトとは同期されなくなります)'))return;
+ busy=true;try{const d=await database();await d.ref('users/'+u+'/linked').set(false);stopCode();setLinked(false);say('連携を解除しました。LINE側は、数分以内に止まります。')}catch(e){say(errText(e),true)}finally{busy=false}}
+function init(){if(!$('lineBox'))return;
+ $('lineIssue').addEventListener('click',issue);$('lineUnlink').addEventListener('click',unlink);
+ document.addEventListener('account:change',()=>{stopCode();say('');lastCode='';refresh()});
+ document.addEventListener('view',e=>{if(e.detail==='mypage')refresh()});
+ if(typeof document.addEventListener==='function')document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')live()});
+ refresh()}
+
+return {CODE_MS,LIVE_MS,POLL_MS,makeCode,init};})();
 M['dice-view']=(function(){
 const {handle,S,cur,save,statMax,statCur}=M['dice-core'];
 const {renderHelp}=M['help'];
@@ -1606,6 +1656,7 @@ const {init:account}=M['auth'];
 const {init:profile}=M['profile'];
 const {init:scn}=M['scenarios'];
 const {init:sheets}=M['sheets'];
+const {init:line}=M['line'];
 const {init:san}=M['san'];
 const {init:recruit}=M['recruit'];
 const {init:meter,mountControls}=M['san-meter'];
@@ -1651,7 +1702,7 @@ function route(){let v=location.hash.replace(/^#\/?/,'')||'home';if(!VIEWS.inclu
  document.querySelectorAll('.sb-nav a').forEach(a=>a.classList.toggle('on',a.dataset.route===v));
  document.body.classList.remove('drawer');if(mobile())setSb(false);
  window.scrollTo(0,0);if(window.lucide)lucide.createIcons();document.dispatchEvent(new CustomEvent('view',{detail:v}))}
-sheets();dice();chat();recruit();scn();san();abyss();account();profile();addEventListener('hashchange',route);route();initKeyboard();
+sheets();dice();chat();recruit();scn();san();abyss();account();profile();line();addEventListener('hashchange',route);route();initKeyboard();
 meter();mountControls($('settingsBody'));intro();
 
 return {};})();

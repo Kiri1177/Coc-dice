@@ -6,6 +6,7 @@ import {init as account} from './auth.js';
 import {init as profile} from './profile.js';
 import {init as scn} from './scenarios.js';
 import {init as sheets} from './sheets.js';
+import {init as line} from './line.js';
 import {init as san} from './san.js';
 import {init as recruit} from './recruit.js';
 import {init as meter,mountControls} from './san-meter.js';
@@ -51,5 +52,5 @@ function route(){let v=location.hash.replace(/^#\/?/,'')||'home';if(!VIEWS.inclu
  document.querySelectorAll('.sb-nav a').forEach(a=>a.classList.toggle('on',a.dataset.route===v));
  document.body.classList.remove('drawer');if(mobile())setSb(false);
  window.scrollTo(0,0);if(window.lucide)lucide.createIcons();document.dispatchEvent(new CustomEvent('view',{detail:v}))}
-sheets();dice();chat();recruit();scn();san();abyss();account();profile();addEventListener('hashchange',route);route();initKeyboard();
+sheets();dice();chat();recruit();scn();san();abyss();account();profile();line();addEventListener('hashchange',route);route();initKeyboard();
 meter();mountControls($('settingsBody'));intro();

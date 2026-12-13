@@ -329,6 +329,8 @@ button{-webkit-user-select:none;user-select:none}
  html.kb-on main{top:var(--vvt,0px)}   /* 見える範囲が上にずれたぶん、本体も下げる(main は position:relative) */
  .mob-menu,.theme{translate:0 var(--vvt,0px)}   /* 画面に固定のボタン(サイドバーを開く・ダークモード)は、見える範囲がずれると置き去りになるので、いつも同じぶん動かして、画面の上部に出す(キーボードのときだけでなく、常に)。translate は transform と別の指定なので、ボタンを押したときの動きとぶつからない */
 }
+.mp-line{margin:14px 0 4px;padding-top:12px;border-top:1px solid var(--line)}.mp-line h4{margin:0 0 6px}
+.line-code{margin:6px 0;font-size:22px;letter-spacing:.06em}.line-code b{font-family:ui-monospace,Menlo,Consolas,monospace;padding:2px 8px;border:1px solid var(--line);border-radius:var(--r-sm);user-select:all;-webkit-user-select:all}
 /* ===== やわらかさと動き(ユーザー指示: UIが固い → 角を丸く / 押したときの反応 / 画面・発言・数値の動き)=====
    ・色は、今ある変数(--accent・--glow など)だけを使う。配色(style.css の :root)と、特殊効果の @keyframes(SAN・ダイス・深淵など)には、一切触れない
    ・深淵の画面(data-view="abyss")には、画面の切り替えの動きを付けない

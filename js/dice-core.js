@@ -2,7 +2,7 @@
 
 var MAX_CC=20, MAX_LIB=10, AB=['STR','CON','POW','DEX','APP','SIZ','INT','EDU'];
 var HELP=[['cc / cc3','チンチロ(回数指定、最大20)'],['dd(60)','CoC6版の成功判定'],['7dd(60)','CoC7版の成功判定'],['2d6 / 3d6+2','汎用ダイス。1d100は決定的成功・致命的失敗を表示'],
-['登録','「登録」の後ろにココフォリアの駒出力(またはいあきゃらのチャットパレット)を貼る。改行して貼ってOK'],['確認','登録キャラのURLを表示'],['ステータス','HP・MP・SANと能力値を表示'],['san-3','HP・MP・SANの増減。hp+2 / mp=5 / san-1d3 も可'],['履歴','保存したキャラの一覧'],['使用 名前','キャラを切り替える(番号も可)'],
+['登録','「登録」の後ろにココフォリアの駒出力(またはいあきゃらのチャットパレット)を貼る。改行して貼ってOK。全技能を出力すること(技能が40件未満だと、出力漏れとして弾かれる)'],['確認','登録キャラのURLを表示'],['ステータス','HP・MP・SANと能力値を表示'],['san-3','HP・MP・SANの増減。hp+2 / mp=5 / san-1d3 も可'],['履歴','保存したキャラの一覧'],['使用 名前','キャラを切り替える(番号も可)'],
 ['dd目星','登録した技能で判定。dd 目星+10 のように補正も可'],['開始 A B 自分','行動順(DEX順)を作って一番手を指名。名前は保存キャラ。「自分」は使用中のキャラ'],['終了','次の人の手番へ'],['A 自分 追加','途中参加をDEX順に追加'],['ボス追加 名前 DEX','NPCを行動順に追加'],['除外 名前','行動順から外す(番号も可)'],['戦闘終了','行動順を消す'],['発狂表','一時的狂気・不定の狂気の症状表'],['12v10','能力値対抗(CoC6版)。成功値=50+(自分-相手)×5'],['make','CoC6版のキャラシをランダム作成'],['clear','画面のログを消す']];
 function buildHelp(){return HELP.map(function(h){return h[0]+'\n　'+h[1]}).join('\n\n')}
 
@@ -58,12 +58,14 @@ function parseCoco(body){var obj;try{obj=JSON.parse(body)}catch(e){return null}v
  (d.status||[]).forEach(function(s){var l=String(s.label).normalize('NFKC').toUpperCase();if(l==='正気度'||l==='SAN値')l='SAN';var v=Number(s.value);if(!isNaN(v))st[l]=v;var m=Number(s.max);if(s.max!=null&&s.max!==''&&!isNaN(m))mx[l]=m});
  (d.params||[]).forEach(function(p){var k=String(p.label).normalize('NFKC').toUpperCase(),v=parseInt(p.value,10);if(AB.indexOf(k)>=0&&!isNaN(v))ab[k]=v});
  return{name:d.name?String(d.name):'',url:d.externalUrl?String(d.externalUrl).trim():'',commands:String(d.commands||''),st:st,mx:mx,ab:ab}}
+var MIN_SKILLS=40;   // 「登録」で読み取れた技能(能力値×5を除く)がこれより少ないと、全技能の出力漏れとみなして登録しない(標準は6版60件・7版53件)
 function register(text){var m=String(text).trim().match(/^登録(?:[\s　]+([\s\S]*))?$/);if(!m)return null;var body=(m[1]||'').trim(),name='',url='',sk,ab={},st={},mx={};
  if(body.charAt(0)==='{'){var c=parseCoco(body);if(!c)return 'ココフォリアのデータを読み取れませんでした。コピーした内容が途中で切れていないか確認してください。';name=c.name;url=/^https?:\/\//.test(c.url)?c.url:'';ab=c.ab;st=c.st;mx=c.mx;sk=parsePalette(c.commands)}
  else{sk=parsePalette(body);AB.forEach(function(k){if(sk[k+'×5']!==undefined)ab[k]=sk[k+'×5']/5})}
  AB.forEach(function(k){if(ab[k]!==undefined&&sk[k+'×5']===undefined)sk[k+'×5']=ab[k]*5});
  var names=Object.keys(sk);if(!names.length)return '「登録」の後ろに、ココフォリアの駒出力を貼り付けてください。\n(いあきゃらのチャットパレットでも可。URLだけでは読み込めません)';
  var cnt=names.filter(function(k){return !/×5$/.test(k)}).length;
+ if(cnt<MIN_SKILLS)return '技能が'+cnt+'件しか読み取れませんでした。いあきゃらの全技能を出力すると'+MIN_SKILLS+'件以上になります。\nいあきゃらで全技能をチャバレまたはココフォリア駒出力して、もう一度「登録」で貼り付けてください。\n(この技能数で合っているキャラは、「キャラシ作成・管理」のほうで登録してください)';
  var calc=(ab.CON!==undefined&&ab.SIZ!==undefined)?Math.ceil((ab.CON+ab.SIZ)/2):undefined;
  var hp=st.HP!==undefined?st.HP:calc,mp=st.MP!==undefined?st.MP:ab.POW,san=st.SAN!==undefined?st.SAN:(ab.POW!==undefined?ab.POW*5:undefined);
  if(san!==undefined)sk['正気度']=san;

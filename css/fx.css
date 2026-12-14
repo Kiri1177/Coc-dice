@@ -331,6 +331,10 @@ button{-webkit-user-select:none;user-select:none}
 }
 .mp-line{margin:14px 0 4px;padding-top:12px;border-top:1px solid var(--line)}.mp-line h4{margin:0 0 6px}
 .line-code{margin:6px 0;font-size:22px;letter-spacing:.06em}.line-code b{font-family:ui-monospace,Menlo,Consolas,monospace;padding:2px 8px;border:1px solid var(--line);border-radius:var(--r-sm);user-select:all;-webkit-user-select:all}
+.abt table{width:100%;max-width:560px}.abt th{font-weight:500;text-align:left;font-size:12px;color:var(--muted);padding:3px 4px}
+.abt td{padding:2px 3px}.abt td input{width:100%;min-width:0;padding:3px 5px}.abt .dvr th{color:var(--accent)}
+.fx{display:block;padding:3px 5px;text-align:center;color:var(--muted);font-variant-numeric:tabular-nums}.fx.tot{color:var(--text);font-weight:600}.abt td.fx{display:table-cell}   /* 初期値と合計は、書き換えられない(文字で表示) */
+.cat tbody tr{border-bottom:1px solid var(--line)}.cat tbody tr:last-child{border-bottom:0}   /* 技能は、1行ごとに区切り線 */
 /* ===== やわらかさと動き(ユーザー指示: UIが固い → 角を丸く / 押したときの反応 / 画面・発言・数値の動き)=====
    ・色は、今ある変数(--accent・--glow など)だけを使う。配色(style.css の :root)と、特殊効果の @keyframes(SAN・ダイス・深淵など)には、一切触れない
    ・深淵の画面(data-view="abyss")には、画面の切り替えの動きを付けない
@@ -388,7 +392,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:none;bor
  input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=color]):not(#sheet-pane *),select:not(#sheet-pane *),textarea:not(#sheet-pane *){font-size:16px!important}
  /* 技能の行を2段に: 上=技能名(全幅。見切れない) / 下=初期・職業・興味・成長・他・合計。横に動かさずに、1画面に収める */
  .cat table,.cat tbody{display:block;width:100%}.cat thead{display:none}
- .cat tr{display:grid;grid-template-columns:repeat(6,minmax(0,1fr)) 32px;gap:2px 4px;padding:6px 0;border-bottom:1px solid var(--line)}
+ .cat tr{display:grid;grid-template-columns:repeat(7,minmax(0,1fr)) 32px;gap:2px 4px;padding:6px 0;border-bottom:1px solid var(--line)}
  .cat td{display:block;width:auto!important;min-width:0;padding:0}
  .cat td:first-child{grid-column:1/-1}
  .cat td[data-l]::before{content:attr(data-l);display:block;font-size:10px;line-height:1.3;color:var(--muted)}

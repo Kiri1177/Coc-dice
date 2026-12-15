@@ -1222,7 +1222,7 @@ function fromCoco(txt,ver){let o;try{o=JSON.parse(txt)}catch(e){return null}cons
 // ================= 独自方式(方式.txt) =================
 // 1行目: 名前　職業 年齢 性別 出身 学校・学位 身長 体重 肌色 瞳色 髪色 キャラ保管所URL   (空の項目は「-」、項目の中の空白は「_」)
 // 2行目: 6版 か 7版 / 3行目: ccb か cc
-// 能力値: STR (i+a+t) v初期値 a増加分 t一時   HP/MP/SAN/IDE/LUCK も同じ形(v=計算した値)。HP・MP・SANは、現在値を c で添える(独自の追加)
+// 能力値: STR (v+a+t) v初期値 a増加分 t一時   HP/MP/SAN/IDE/LUCK も同じ形(v=計算した値)。HP・MP・SANは、現在値を c で添える(独自の追加)
 // 技能: 名前 r成功率 v初期値 o職業P i興味P g成長 o その他 [t一時増加]   (t は 0 でなければ付く。独自の追加)
 // 続く見出し: weapon / Equipment & Items / Income & Assets / magic / Supernatural entities encountered / Scenarios completed / memo / history(独自の追加=経歴)
 const HEADS=[['weapons','weapon'],['items','Equipment & Items'],['money','Income & Assets'],['spells','magic'],['entities','Supernatural entities encountered'],['scenarios','Scenarios completed'],['memo','memo'],['history','history']];
@@ -1234,9 +1234,9 @@ const KINDS=['呪文','AF','その他'];
 function ownExport(s){const b=s.basic,c=calc(s),six=s.ver===6,L=[];
  L.push(SP(b.name)+'　'+[b.job,b.age,b.sex,b.origin,b.school,b.height,b.weight,b.skin,b.eye,b.hair,b.url].map(SP).join(' '));
  L.push(s.ver+'版');L.push(s.cmd==='cc'?'cc':'ccb');
- AB.forEach(k=>L.push(`${k} (i+a+t) v${n(s.ab[k])} a${n(s.abAdd&&s.abAdd[k])} t${n(s.abTmp&&s.abTmp[k])}`));
+ AB.forEach(k=>L.push(`${k} (v+a+t) v${n(s.ab[k])} a${n(s.abAdd&&s.abAdd[k])} t${n(s.abTmp&&s.abTmp[k])}`));
  const base={HP:c.hpBase,MP:c.mpBase,SAN:c.sanBase,IDE:c.ideaBase,LUCK:c.luckBase},cur={HP:s.hp.cur,MP:s.mp.cur,SAN:s.san.cur};
- DV.forEach(k=>{const d=(s.dv&&s.dv[k])||{};L.push(`${k} (i+a+t) v${base[k]} a${n(d.a)} t${n(d.t)}`+(k in cur?` c${n(cur[k])}`:''))});
+ DV.forEach(k=>{const d=(s.dv&&s.dv[k])||{};L.push(`${k} (v+a+t) v${base[k]} a${n(d.a)} t${n(d.t)}`+(k in cur?` c${n(cur[k])}`:''))});
  s.skills.forEach(k=>{const f=fullName(k);if(!f)return;L.push(`${SP(f)} r${tot(k)} v${n(k.init)} o${n(k.job)} i${n(k.int)} g${n(k.grow)} o${n(k.other)}`+(n(k.tmp)?` t${n(k.tmp)}`:''))});
  L.push('weapon');(s.weapons||[]).forEach(w=>L.push(`${SP(w.n)} p${TK(w.prob)} d${TK(w.dmg)} r${TK(w.range)} n${TK(w.hits)} a${TK(w.ammo)} d${TK(w.dur)} b${TK(w.brk)} ${(w.skill?'【'+FREE(w.skill)+'】':'')+FREE(w.note)}`.trimEnd()));
  L.push('Equipment & Items');(s.items||[]).forEach(x=>L.push(`${SP(x.n)} ${SP(x.unit)} ${SP(x.qty)} ${SP(x.price)} ${FREE(x.note)}`.trimEnd()));

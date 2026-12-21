@@ -89,7 +89,7 @@
   <div id="sheet-list">
     <div class="actions"><button class="btn" data-new="6">新規作成(6版)</button><button class="btn" data-new="7">新規作成(7版)</button></div>
     <div class="panel wide" id="sync-box" hidden><p class="small" id="sync-st" role="status" aria-live="polite"></p><div class="row"><button class="ghost" id="sync-now" type="button" hidden>いま同期する</button><button class="ghost" id="sync-claim" type="button" hidden>この端末のキャラシを、アカウントに移す</button></div></div>
-    <div class="panel wide"><h3>インポート<small class="muted"> 独自方式・ココフォリア駒・チャバレ</small></h3><p class="muted small">コピーした内容を貼ると、形式は自動で見分けます。ココフォリア駒とチャバレには版が書かれていないので、下のボタンで版を選びます(独自方式は、書かれた版で取り込みます)。</p><textarea id="impta" rows="4" aria-label="取り込む内容(独自方式・ココフォリア駒のJSON・チャバレ)"></textarea><div class="row" style="margin-top:8px"><button class="ghost" id="imp6">6版として取り込む</button><button class="ghost" id="imp7">7版として取り込む</button><span id="impmsg" class="muted small"></span></div></div>
+    <div class="panel wide"><h3>インポート<small class="muted"> 独自方式・ココフォリア駒・チャバレ・いあきゃらテキスト</small></h3><p class="muted small">コピーした内容を貼るか、テキストファイルを選ぶと、形式は自動で見分けます。ココフォリア駒とチャバレには版が書かれていないので、下のボタンで版を選びます(独自方式・いあきゃらテキストは、書かれた版で取り込みます。ファイルを選ぶと、そのまま取り込みます)。</p><textarea id="impta" rows="4" aria-label="取り込む内容(独自方式・ココフォリア駒のJSON・チャバレ・いあきゃらテキスト)"></textarea><div class="row" style="margin-top:8px"><button class="ghost" id="impfilebtn">ファイルを選ぶ</button><input id="impfile" type="file" accept=".txt,.json,text/plain,application/json" hidden><button class="ghost" id="imp6">6版として取り込む</button><button class="ghost" id="imp7">7版として取り込む</button><span id="impmsg" class="muted small"></span></div></div>
     <div class="grid" id="sgrid"></div>
   </div>
   <div class="layout" id="sheet-layout" hidden>

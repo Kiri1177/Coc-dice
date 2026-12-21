@@ -91,7 +91,8 @@ const PREFIX_CMDS=[
  {cmd:'7dd',desc:'7版の成功判定。続けて技能値(例: 7dd60)'},
  {cmd:'dd',desc:'登録キャラの技能名で判定。続けて技能名(例: dd目星)'},
  {cmd:'cc',desc:'チンチロ。続けて回数も打てる(例: cc3)'},
- {cmd:'使用 ',desc:'使用キャラの切り替え。続けて名前か番号'}];
+ {cmd:'使用 ',desc:'使用キャラの切り替え。続けて名前か番号'},
+ {cmd:'武器 ',desc:'キャラシの武器。続けて「一覧」か番号・名前(持ち物・呪文も同じ)'}];
 // 記号をまたぐコマンド: 数値2つ + 「振る」でコマンド文字列を組み立てて実行する
 const FORMS=[
  {title:'能力値対抗(6版)',left:'自分',leftPh:'12',mid:'v',right:'相手',rightPh:'10',lmax:3,rmax:3,build:(x,y)=>x+'v'+y},
@@ -100,6 +101,7 @@ const HELP_DOCS=[
  {title:"ダイス",items:[["1d100 / 2d6 / 3d6+2","汎用ダイス。1d100は決定的成功・致命的失敗を表示"],["cc / cc3","チンチロ。数字は回数(最大20)"]]},
  {title:"判定",items:[["dd60 / 6dd60","6版の成功判定(技能値60)"],["7dd60","7版の成功判定(クリティカル〜ファンブル表示)"],["dd目星 / dd目星+10","登録キャラの技能で判定。補正も可"],["12v10","能力値対抗(6版)。成功値=50+(自分-相手)×5"]]},
  {title:"キャラ",items:[["登録 (駒JSONを貼る)","ココフォリアの駒出力またはチャットパレットを登録。全技能を出力すること(技能40件未満は弾かれる。技能が少ないキャラは「キャラシ作成・管理」で登録)"],["履歴","登録済みキャラの一覧"],["使用 名前","使用キャラの切り替え(番号も可)"],["確認","キャラのURLを表示"]]},
+ {title:"武器・持ち物・呪文",items:[["武器 一覧","キャラシの武器の、番号つきの一覧"],["武器 1 / 武器 ヴァンダル","番号か名前で、成功率・ダメージ・射程・備考などを表示"],["持ち物 一覧 / 持ち物 1","キャラシの持ち物(単価・個数・価格・備考)"],["呪文 一覧 / 呪文 1","魔導書・呪文・アーティファクト(種別・備考)"]]},
  {title:"ステータス",items:[["ステータス","HP・MP・SANと能力値を表示"],["san-1d3 / hp+2 / mp=5","増減・設定。ダイスも可"]]},
  {title:"行動順",items:[["開始 A B 自分","DEX順の行動順を作る(名前は登録キャラ)"],["終了","次の手番へ"],["A 追加 / ボス追加 名前 DEX / 除外 名前","途中参加・NPC・除外"],["戦闘終了","行動順を消す"]]},
  {title:"その他",items:[["発狂表","一時的狂気・不定の狂気の症状表"],["make","6版キャラのランダム作成"]]}
@@ -126,7 +128,7 @@ M['dice-core']=(function(){
 
 var MAX_CC=20, MAX_LIB=10, AB=['STR','CON','POW','DEX','APP','SIZ','INT','EDU'];
 var HELP=[['cc / cc3','チンチロ(回数指定、最大20)'],['dd(60)','CoC6版の成功判定'],['7dd(60)','CoC7版の成功判定'],['2d6 / 3d6+2','汎用ダイス。1d100は決定的成功・致命的失敗を表示'],
-['登録','「登録」の後ろにココフォリアの駒出力(またはいあきゃらのチャットパレット)を貼る。改行して貼ってOK。全技能を出力すること(技能が40件未満だと、出力漏れとして弾かれる)'],['確認','登録キャラのURLを表示'],['ステータス','HP・MP・SANと能力値を表示'],['san-3','HP・MP・SANの増減。hp+2 / mp=5 / san-1d3 も可'],['履歴','保存したキャラの一覧'],['使用 名前','キャラを切り替える(番号も可)'],
+['登録','「登録」の後ろにココフォリアの駒出力(またはいあきゃらのチャットパレット)を貼る。改行して貼ってOK。全技能を出力すること(技能が40件未満だと、出力漏れとして弾かれる)'],['確認','登録キャラのURLを表示'],['武器 一覧','キャラシの武器の、番号つきの一覧。「武器 1」(名前でも可)で成功率・ダメージなどを表示。持ち物・呪文も同じ(持ち物 一覧 / 呪文 一覧)'],['ステータス','HP・MP・SANと能力値を表示'],['san-3','HP・MP・SANの増減。hp+2 / mp=5 / san-1d3 も可'],['履歴','保存したキャラの一覧'],['使用 名前','キャラを切り替える(番号も可)'],
 ['dd目星','登録した技能で判定。dd 目星+10 のように補正も可'],['開始 A B 自分','行動順(DEX順)を作って一番手を指名。名前は保存キャラ。「自分」は使用中のキャラ'],['終了','次の人の手番へ'],['A 自分 追加','途中参加をDEX順に追加'],['ボス追加 名前 DEX','NPCを行動順に追加'],['除外 名前','行動順から外す(番号も可)'],['戦闘終了','行動順を消す'],['発狂表','一時的狂気・不定の狂気の症状表'],['12v10','能力値対抗(CoC6版)。成功値=50+(自分-相手)×5'],['make','CoC6版のキャラシをランダム作成'],['clear','画面のログを消す']];
 function buildHelp(){return HELP.map(function(h){return h[0]+'\n　'+h[1]}).join('\n\n')}
 
@@ -211,6 +213,24 @@ function statusUpd(t){var m=t.match(/^(hp|mp|san|正気度)\s*([+\-−ー=])\s*(
  var amt,ex=m[3].toUpperCase(),dm=m[3].match(/^(\d+)d(\d+)$/i);if(dm){amt=rs(+dm[1],+dm[2]);ex+='='+amt}else amt=parseInt(m[3],10);
  var nx=op==='+'?v+amt:op==='-'?v-amt:amt,mx=statMax(c)[key],note='';if(mx!==undefined&&nx>mx){nx=mx;note=',上限'}if(nx<0)nx=0;
  c[key.toLowerCase()]=nx;if(key==='SAN')c.skills['正気度']=nx;c.t=Date.now();save();return c.name+' '+key+' '+v+' → '+nx+' ('+op+ex+note+')'}
+// ---- 武器・持ち物・呪文(キャラシのもの)。line-bot/Gear.gs と、返す文字を同じにしてある ----
+var GEAR={w:{label:'武器',f:[['skill','技能'],['prob','成功率'],['dmg','ダメージ'],['range','射程'],['hits','攻撃回数'],['ammo','装弾数'],['dur','耐久力'],['brk','故障ナンバー'],['note','備考']]},i:{label:'持ち物',f:[['unit','単価'],['qty','個数'],['price','価格'],['note','備考']]},s:{label:'呪文',f:[['kind','種別'],['note','備考']]}};
+var GEAR_AL={'武器':'w','持ち物':'i','持物':'i','所持品':'i','呪文':'s','魔導書':'s'};
+function gnorm(s){return String(s).normalize('NFKC').replace(/\s+/g,'').toUpperCase()}
+function gtrunc(s,n){return s.length>n?s.slice(0,n)+'…':s}
+function gear(t){var m=t.match(/^(武器|持ち物|持物|所持品|呪文|魔導書)\s+(.+)$/);if(!m)return null;var c=cur();if(!c)return noChar();
+ var kind=GEAR_AL[m[1]],def=GEAR[kind];if(!c.gear)return 'このキャラには、武器・持ち物・呪文の情報がありません。サイトの「キャラシ」で作った(取り込んだ)キャラで見られます。';
+ var rows=c.gear[kind]||[];if(!rows.length)return def.label+'は登録されていません。';
+ var name=function(r){return r.n||'(名前なし)'},line=function(r,k){return (k+1)+'. '+gtrunc(name(r),40)},a=(m[2]||'').trim();
+ if(a===''||/^(一覧|リスト|list)$/i.test(a))return def.label+'一覧('+c.name+')\n'+rows.map(line).join('\n')+'\n\nくわしくは「'+def.label+' 番号」で(名前でも可)';
+ var q=gnorm(a),idx=-1;
+ if(/^\d+$/.test(q)){idx=parseInt(q,10)-1;if(idx<0||idx>=rows.length)return def.label+'は'+rows.length+'件です。1〜'+rows.length+'の番号で指定してください。'}
+ else{var hit=[];rows.forEach(function(r,k){if(gnorm(name(r))===q)hit.unshift(k);else if(gnorm(name(r)).indexOf(q)>=0)hit.push(k)});
+  if(!hit.length)return '「'+a+'」という'+def.label+'は見つかりません。「'+def.label+' 一覧」で確認できます。';
+  var exact=rows.filter(function(r){return gnorm(name(r))===q}).length===1;
+  if(hit.length>1&&!exact)return '候補:\n'+hit.map(function(k){return line(rows[k],k)}).join('\n')+'\n\n番号で指定してください(「'+def.label+' 番号」)';idx=hit[0]}
+ var r=rows[idx],out=def.f.filter(function(f){return r[f[0]]!==undefined&&r[f[0]]!==''}).map(function(f){return f[1]+': '+r[f[0]]});
+ return def.label+' '+(idx+1)+': '+name(r)+'\n'+(out.length?out.join('\n'):'(くわしい情報は、登録されていません)')}
 function confirmCmd(t){if(t!=='確認')return null;var c=cur();if(!c)return noChar();return c.url?c.name+'\n'+c.url:c.name+'\n(URLは登録されていません)'}
 function history(t){if(t!=='履歴')return null;if(!S.lib.length)return '保存されたキャラはありません。';var a=cur();return '保存済みのキャラ\n'+S.lib.map(function(c,k){return (k+1)+'. '+c.name+(c===a?'(使用中)':'')}).join('\n')+'\n\n切り替えは「使用 名前」(番号でも可)'}
 function findLib(q0){var q=nn(q0),i;if(/^\d+$/.test(q)&&S.lib[+q-1])return{c:S.lib[+q-1]};
@@ -250,7 +270,7 @@ function turn(raw){var t=raw.normalize('NFKC').trim(),m;
 
 // ---- dispatch ----
 function handle(raw){var t=raw.normalize('NFKC').trim();if(/^6dd/i.test(t))t=t.slice(1);if(t.toLowerCase()==='help')return buildHelp();
- return turn(raw)||make(t)||register(raw)||confirmCmd(t)||history(t)||useCmd(t)||statusUpd(t)||statusCmd(t)||insanity(t)||resist(t)||chinchiro(t)||coc7(t)||coc6(t)||ddNamed(t)||rollNdm(t)||null}
+ return turn(raw)||make(t)||register(raw)||confirmCmd(t)||history(t)||useCmd(t)||statusUpd(t)||statusCmd(t)||gear(t)||insanity(t)||resist(t)||chinchiro(t)||coc7(t)||coc6(t)||ddNamed(t)||rollNdm(t)||null}
 
 
 
@@ -1171,11 +1191,13 @@ function claimUnowned(all,uid,now){const ids=[];const sheets=all.map(s=>{if(s.ow
 return {AB,abv,DV,dvAdj,tot,dbBuild,mov7,calc,guessAuto,applyAuto,fillCurrent,SPECIAL,splitName,fullName,setTotal,allocateUnexplained,SK,CATS,stdInitOf,mkSkills,autoInit,mkSheet,normalizeSheet,isVisible,parseRemote,planSync,claimUnowned};})();
 M['sheet-io']=(function(){
 // 探索者シートの書き出し・読み込み(画面に依存しない純粋な関数。tests/sheetio.js で単体テストする)
-//   ・独自方式(方式.txt)  ・ココフォリアの駒(JSON)  ・チャバレ(チャットパレット)
+//   ・独自方式(方式.txt)  ・ココフォリアの駒(JSON)  ・チャバレ(チャットパレット)  ・いあきゃらテキスト(読み込みだけ)
 // 読み込みは、貼られた文字の形から、どの方式かを自動で見分ける(detectFormat / importAny)
 const {AB,DV,abv,dvAdj,tot,calc,fullName,splitName,setTotal,allocateUnexplained,guessAuto,applyAuto,fillCurrent,mkSheet,autoInit}=M['sheet-calc'];
 const n=v=>+v||0;
 const nk=s=>String(s).normalize('NFKC').replace(/\s+/g,'').replace(/\*/g,'×');
+// 「運転」(名前を足していない)は、標準の「運転(自動車)」の行に入れる。名前は、書かれたまま「運転」にする(足した名前が無いので)
+const stdBase=(s,name,used)=>{const r=s.skills.find(k=>!used.has(k)&&!k.add&&k.sub&&nk(k.n)===nk(name));if(r)r.sub='';return r};
 
 // ================= チャバレ =================
 // 能力値・アイデア・知識・幸運・正気度・技能の、判定の行。コマンドは、シートの cmd(ccb か cc)
@@ -1198,7 +1220,7 @@ function applyPalette(s,text,setAb){
   if(/×5$/.test(nm)||nm==='アイデア'||nm==='アイディア'||nm==='知識')return;   // 能力値から決まる判定は、技能の行にしない
   if(nm==='正気度'){sanCur=v;return}
   if(nm==='幸運'){if(!six)s.luck=v;return}   // 6版の幸運は、POW×5で決まる
-  const f=s.skills.find(k=>!used.has(k)&&nk(fullName(k))===nm);
+  let f=s.skills.find(k=>!used.has(k)&&nk(fullName(k))===nm);if(!f&&!splitName(r.raw).sub)f=stdBase(s,r.raw,used);
   if(f){used.add(f);setTotal(f,v)}
   else{const sp=splitName(r.raw),g=sp.sub?s.skills.find(k=>!used.has(k)&&k.n===sp.n&&!k.sub&&!k.add):null;   // 「芸術(絵画)」は、まだ名前の無い「芸術」の行に入れる。2つ目からは、新しい行
    if(g){used.add(g);g.sub=sp.sub;setTotal(g,v)}else s.skills.push({...sp,cat:'その他',init:v,job:0,int:0,grow:0,tmp:0,other:0,tot:null,auto:'',add:true})}});   // 一覧に無い(足された)技能は、取り込んだ値をそのまま初期値に入れる。職業P・興味Pの振り分けの対象にしない
@@ -1276,7 +1298,7 @@ function fromOwn(txt){
  const used=new Set();
  skl.forEach(m=>{const name=UN(m[1]),r=+m[2],v=+m[3],job=+m[4],int=+m[5],grow=+m[6],oth=+m[7],tmp=m[8]!==undefined?+m[8]:0;
   let row=s.skills.find(k=>!used.has(k)&&nk(fullName(k))===nk(name));
-  if(!row){const sp=splitName(name),g=sp.sub?s.skills.find(k=>!used.has(k)&&k.n===sp.n&&!k.sub&&!k.add):null;if(g){g.sub=sp.sub;row=g}}
+  if(!row){const sp=splitName(name),g=sp.sub?s.skills.find(k=>!used.has(k)&&k.n===sp.n&&!k.sub&&!k.add):null;if(g){g.sub=sp.sub;row=g}else if(!sp.sub)row=stdBase(s,name,used)}
   if(row)used.add(row);
   if(row&&!row.add){row.job=job;row.int=int;row.grow=grow;row.other=oth;row.tmp=tmp;row.other+=r-tot(row)}   // 標準の技能。初期値は固定なので、合計(r)に合うよう、差は「その他」に入れる
   else{const sp=splitName(name);const k={...sp,cat:'その他',init:v,job,int,grow,tmp,other:oth,tot:null,auto:'',add:true};k.other+=r-tot(k);s.skills.push(k)}});
@@ -1293,17 +1315,99 @@ function fromOwn(txt){
  s.bg.memo=sec.memo.join('\n').replace(/\n+$/,'');s.bg.history=sec.history.join('\n').replace(/\n+$/,'');
  return s}
 
+// ================= いあきゃらテキスト(読み込みだけ) =================
+// いあきゃらの「キャラ出力」のテキスト。1行目が「いあきゃらテキスト 6版 v2.0.1」(版が書かれている)。
+// 【基本情報】【アイコン】【能力値】【技能値】【武器】【冒険の装備とその他の所持品】【収入と財産】【新たに得た知識・経験】【メモ】 の順。
+// ・能力値の表: 現在値 / 能力値(初期値) / 増加分 / 一時的。HP・MP・正気度・IDE・幸運の「増加分・一時的」も読む。「正気度 現在 / 上限」の行は、いまのSAN
+// ・技能の表: 合計 / 初期値 / 職業P / 興味P / 成長分 / その他(内訳がそのまま入る。ココフォリアやチャバレと違い、振り分けの推測は要らない)
+// ・武器の表は、見出しと列が揃っていない(行どうしの位置が、1文字ほど揺れる)ので、列の目安の位置に近いほうへ入れる
+// ・アイコンのURLは、シートに入れる場所が無いので、読まない。タグ・名前のふりがな(カッコ)も読まない
+// ・「[名前]」の下の複数行の備考は、1行の入力欄に入るよう、空白でつなぐ
+const IA_CAT={'戦闘技能':'戦闘','探索技能':'探索','行動技能':'行動','交渉技能':'交渉','知識技能':'知識'};
+const IA_BASIC=[['名前','name'],['職業','job'],['年齢','age'],['性別','sex'],['身長','height'],['体重','weight'],['出身','origin'],['髪の色','hair'],['瞳の色','eye'],['肌の色','skin'],['学位','school'],['学校','school']];
+const IA_DV={HP:'HP',MP:'MP','正気度':'SAN',SAN:'SAN',IDE:'IDE','アイデア':'IDE','アイディア':'IDE','幸運':'LUCK',LUCK:'LUCK'};
+const IA_WCOL=[0,15,39,54,69,84,99,113.5],IA_WKEY=['n','prob','dmg','range','hits','ammo','dur','note'];
+const iaTok=l=>{const o=[],re=/[^ ]+(?: [^ ]+)*/g;let m;while((m=re.exec(l)))o.push({t:m[0],p:m.index});return o};   // 空白(半角)2つ以上で区切る。全角の空白は、区切りにしない
+const iaWeapon=l=>{const tk=iaTok(l);if(!tk.length||tk[0].p!==0)return null;
+ const w={n:tk[0].t.trim(),skill:'',prob:'',dmg:'',range:'',hits:'',ammo:'',dur:'',brk:'',note:''};
+ tk.slice(1).forEach(({t,p})=>{let c=1,best=1e9;IA_WCOL.forEach((a,j)=>{if(j&&Math.abs(p-a)<best){best=Math.abs(p-a);c=j}});const k=IA_WKEY[c];w[k]=(w[k]?w[k]+' ':'')+t.trim()});
+ if(/^\d{1,3}$/.test(w.note)){w.brk=w.note;w.note=''}   // 故障その他の欄が数字だけなら、故障ナンバー
+ return w};
+const iaItem=l=>{const tk=iaTok(l);if(!tk.length||tk[0].p!==0)return null;
+ const rest=tk.slice(1).map(x=>x.t.trim()),nums=rest.filter(t=>/^-?[\d,]+(?:\.\d+)?$/.test(t)),text=rest.filter(t=>!nums.includes(t));
+ const it={n:tk[0].t.trim(),unit:'',qty:1,price:'',note:text.join(' ')};
+ if(nums.length>=3){it.unit=nums[0];it.qty=nums[1];it.price=nums[2]}else if(nums.length===2){it.qty=nums[0];it.price=nums[1]}else if(nums.length===1)it.qty=nums[0];
+ return it};
+function fromIachara(txt){
+ const lines=String(txt==null?'':txt).replace(/^\uFEFF/,'').replace(/\r/g,'').split('\n');
+ const fi=lines.findIndex(l=>l.trim()!=='');if(fi<0)return null;
+ const hm=lines[fi].normalize('NFKC').match(/^\s*いあきゃらテキスト\s*([67])\s*版/);if(!hm)return null;
+ const s=mkSheet(+hm[1]),six=s.ver===6;
+ // 【見出し】ごとに分ける(【メモ】から後ろは、全部メモ。メモの中の【…】で、区切らない)
+ const secs=[];let cur=null;
+ for(let i=fi+1;i<lines.length;i++){const l=lines[i],m=(cur&&cur.name==='メモ')?null:l.match(/^【(.+?)】\s*$/);if(m){cur={name:m[1],lines:[]};secs.push(cur)}else if(cur)cur.lines.push(l)}
+ const sec=nm=>secs.find(x=>x.name===nm),lns=nm=>(sec(nm)||{lines:[]}).lines;
+ // 基本情報(1行に「年齢: 25 / 性別: 男」のように並ぶ)
+ const kre=new RegExp('('+IA_BASIC.map(x=>x[0]).concat(['タグ']).join('|')+')\\s*[:：]','g');
+ lns('基本情報').forEach(l=>{const ms=[...l.matchAll(kre)];ms.forEach((m,j)=>{const v=l.slice(m.index+m[0].length,j+1<ms.length?ms[j+1].index:l.length).replace(/\s*\/\s*$/,'').trim();const f=IA_BASIC.find(x=>x[0]===m[1]);if(!f)return;
+  if(f[1]==='name'){const nm=v.match(/^(.*?)\s*[(（][^)）]*[)）]\s*$/);s.basic.name=nm?nm[1].trim():v}else if(v!==''||!s.basic[f[1]])s.basic[f[1]]=v})});
+ // 能力値
+ const ar=/^(STR|CON|POW|DEX|APP|SIZ|INT|EDU|HP|MP|正気度|SAN|IDE|アイデア|アイディア|幸運|LUCK|知識)\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)\s*$/;
+ const cl=/^(HP|MP|正気度|SAN)\s+(-?\d+)\s*\/\s*(-?\d+)\s*$/;const rows={},curv={};
+ lns('能力値').forEach(l=>{const t=l.trim();let m=t.match(ar);
+  if(m){const k=m[1],a={cur:+m[2],base:+m[3],add:+m[4],tmp:+m[5]};if(AB.includes(k)){s.ab[k]=a.base;s.abAdd[k]=a.add;s.abTmp[k]=a.tmp}
+   else if(IA_DV[k]){const d=IA_DV[k];s.dv[d]={a:a.add,t:a.tmp};rows[d]=a;if(d==='LUCK'&&!six)s.luck=a.base}return}
+  if((m=t.match(cl)))curv[IA_DV[m[1]]]={cur:+m[2],max:+m[3]}});
+ autoInit(s);   // 回避・母国語の初期値は、能力値から決まる。技能を入れる前に決めておく
+ // 技能
+ let cat='その他';const used=new Set(),kr=/^(.+?)\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)\s*$/;
+ lns('技能値').forEach(l=>{const t=l.trim();const hm2=t.match(/^『(.+?)』$/);if(hm2){cat=IA_CAT[hm2[1]]||'その他';return}
+  const m=t.match(kr);if(!m||m[1]==='技能名')return;
+  const name=m[1].trim(),r=+m[2],v=+m[3],job=+m[4],int=+m[5],grow=+m[6],oth=+m[7];
+  let row=s.skills.find(k=>!used.has(k)&&nk(fullName(k))===nk(name));
+  if(!row){const sp=splitName(name);
+   if(sp.sub){row=s.skills.find(k=>!used.has(k)&&k.n===sp.n&&!k.sub&&!k.add);if(row)row.sub=sp.sub}   // 「芸術(影の海)」は、名前の無い「芸術」の行に入れる
+   else row=stdBase(s,name,used)}   // 「運転」は、標準の「運転(自動車)」の行に入れる(名前は、書かれたまま「運転」)
+  if(row)used.add(row);
+  if(row&&!row.add){row.job=job;row.int=int;row.grow=grow;row.other=oth;row.tmp=0;row.other+=r-tot(row)}   // 標準の技能。初期値は固定なので、合計に合うよう、差は「その他」に入れる
+  else{const sp=splitName(name),k={...sp,cat,init:v,job,int,grow,tmp:0,other:oth,tot:null,auto:'',add:true};k.other+=r-tot(k);s.skills.push(k)}});   // 標準にない技能は、足す(区分は、書かれた区分)
+ // HP・MP・SAN(上限は計算。ファイルの値と違えば、手で決めた値なので、ファイルの値を使う)
+ s.auto={hp:true,mp:true,san:true};const c=applyAuto(s);
+ if(rows.HP&&rows.HP.cur!==c.hpMax){s.auto.hp=false;s.hp.max=rows.HP.cur}
+ if(rows.MP&&rows.MP.cur!==c.mpMax){s.auto.mp=false;s.mp.max=rows.MP.cur}
+ if(curv.SAN&&curv.SAN.max!==c.sanMax){s.auto.san=false;s.san.max=curv.SAN.max}
+ s.hp.cur=curv.HP?curv.HP.cur:s.hp.max;s.mp.cur=curv.MP?curv.MP.cur:s.mp.max;s.san.cur=curv.SAN?curv.SAN.cur:Math.min(c.sanInit,s.san.max);
+ // 武器・装備
+ lns('武器').forEach(l=>{if(l.trim()===''||/^名前\s+成功率/.test(l.trim()))return;const w=iaWeapon(l);if(w)s.weapons.push(w)});
+ lns('冒険の装備とその他の所持品').forEach(l=>{if(l.trim()===''||/^名称\s+単価/.test(l.trim()))return;const it=iaItem(l);if(it)s.items.push(it)});
+ // 収入と財産
+ const mk={'収入':'income','手持ち現金':'hand','預金':'bank','個人資産':'assets','不動産':'real'};
+ lns('収入と財産').forEach(l=>{const m=l.trim().match(/^(収入|手持ち現金|預金|個人資産|不動産)\s*[:：]\s*(.*)$/);if(m)s.money[mk[m[1]]]=m[2].trim()});
+ // 新たに得た知識・経験: 〈見出し〉の下に、[名前] と、その備考(次の[名前]・〈見出し〉まで)
+ let kind=null,ent=null;
+ const flush=()=>{if(ent&&kind&&ent.n){const note=ent.lines.map(x=>x.trim()).filter(Boolean).join(' ');const o={n:ent.n,note};if(kind==='spells')o.kind='魔導書';s[kind].push(o)}ent=null};
+ lns('新たに得た知識・経験').forEach(l=>{const t=l.trim();let m=t.match(/^〈(.+?)〉$/);
+  if(m){flush();kind=/魔導書|呪文|アーティファクト/.test(m[1])?'spells':/超自然|遭遇/.test(m[1])?'entities':/シナリオ/.test(m[1])?'scenarios':null;return}
+  if((m=t.match(/^\[(.+?)\]$/))&&kind){flush();ent={n:m[1].trim(),lines:[]};return}
+  if(ent)ent.lines.push(l)});flush();
+ // メモ・そのほかの見出し(知らない見出しは、経歴に、見出しごと入れる=なくさない)
+ s.bg.memo=lns('メモ').join('\n').replace(/\s+$/,'');
+ const known=['基本情報','アイコン','能力値','技能値','武器','冒険の装備とその他の所持品','収入と財産','新たに得た知識・経験','メモ'];
+ s.bg.history=secs.filter(x=>!known.includes(x.name)).map(x=>'【'+x.name+'】\n'+x.lines.join('\n').replace(/^\n+|\s+$/g,'')).filter(t=>/\S\s*$/.test(t.replace(/^【.*】\n?/,''))).join('\n\n');
+ return s}
+
 // ================= 自動判別 =================
 function detectFormat(text){const t=String(text==null?'':text).normalize('NFKC').trim();if(!t)return '';
+ if(/^いあきゃらテキスト\s*[67]\s*版/.test(t))return 'iachara';
  if(t[0]==='{'||t[0]==='[')return 'coco';
  if(/^\s*(?:STR|CON|POW|DEX|APP|SIZ|INT|EDU)\b.*\bv-?\d+\s*a-?\d+\s*t-?\d+/im.test(t)&&/^[67]\s*版?\s*$/m.test(t))return 'own';
  if(/^\s*CCB?<=\d+/im.test(t))return 'chabare';return ''}
-// 戻り: {sheet, format} か null。ココフォリア・チャバレには版が書かれていないので、ver(6か7)で決める。独自方式は、書かれた版
+// 戻り: {sheet, format} か null。ココフォリア・チャバレには版が書かれていないので、ver(6か7)で決める。独自方式・いあきゃらテキストは、書かれた版
 function importAny(text,ver){const f=detectFormat(text);let s=null;
- if(f==='coco')s=fromCoco(text,ver);else if(f==='own')s=fromOwn(text);else if(f==='chabare')s=fromChabare(text,ver);
+ if(f==='coco')s=fromCoco(text,ver);else if(f==='own')s=fromOwn(text);else if(f==='chabare')s=fromChabare(text,ver);else if(f==='iachara')s=fromIachara(text);
  return s?{sheet:s,format:f}:null}
 
-return {palette,fromChabare,toCoco,fromCoco,ownExport,fromOwn,detectFormat,importAny};})();
+return {palette,fromChabare,toCoco,fromCoco,ownExport,fromOwn,fromIachara,detectFormat,importAny};})();
 M['sheets']=(function(){
 // 探索者シート: 作成・編集・ココフォリア連携・ダイス/チャットへの反映
 const {S,save:saveDice}=M['dice-core'];
@@ -1333,9 +1437,15 @@ function bulk(s){Object.entries(SPEC[s.ver]).forEach(([k,[n,m,add,mul]])=>{let s
 function toSkills(s){const m={},six=s.ver===6,c=calc(s);AB.forEach(k=>m[k+'×5']=six?abv(s,k)*5:abv(s,k));s.skills.forEach(k=>{const f=fullName(k);if(f)m[nk(f)]=tot(k)});
  m['アイデア']=c.idea;m['知識']=c.know;m['幸運']=c.luckV;   // 能力値から決まる判定(6版: INT×5・EDU×5・POW×5 / 7版: INT・EDU・幸運の値)。増加分・一時を足した値。技能の一覧より後に入れる(同じ名前の行があっても、能力値から決まる値を優先)
  m['正気度']=s.san.cur;return m}
+// 武器・持ち物・呪文(line-bot/Gear.gs の sheetGear と同じ変換。長さ・件数に上限。空の行は捨てる)
+const gs_=(v,n)=>String(v==null?'':v).replace(/[\r\n]+/g,' ').trim().slice(0,n);
+function toGear(s){const rows=(a,max,mk,keep)=>(Array.isArray(a)?a:[]).filter(r=>r&&typeof r==='object').map(mk).filter(keep).slice(0,max);
+ return{w:rows(s.weapons,20,r=>({n:gs_(r.n,100),skill:gs_(r.skill,100),prob:gs_(r.prob,100),dmg:gs_(r.dmg,100),range:gs_(r.range,100),hits:gs_(r.hits,100),ammo:gs_(r.ammo,100),dur:gs_(r.dur,100),brk:gs_(r.brk,100),note:gs_(r.note,600)}),x=>Object.keys(x).some(k=>x[k]!=='')),
+  i:rows(s.items,40,r=>({n:gs_(r.n,100),unit:gs_(r.unit,100),qty:gs_(r.qty,100),price:gs_(r.price,100),note:gs_(r.note,600)}),x=>x.n!==''||x.unit!==''||x.price!==''||x.note!==''),   // 個数(初めから1)だけの行は、空の行
+  s:rows(s.spells,30,r=>({kind:gs_(r.kind,20),n:gs_(r.n,100),note:gs_(r.note,600)}),x=>x.n!==''||x.note!=='')}}
 function syncToDice(){load();const act=S.lib[S.active];
  sheets.forEach(s=>{let e=S.lib.find(x=>x.sid===s.id);if(!e){e={sid:s.id,id:S.next++,url:s.basic.url,t:Date.now()};S.lib.push(e)}
-  const sig=[s.hp.cur,s.mp.cur,s.san.cur].join();e.name=s.basic.name||'名無し';e.ver=s.ver;e.url=s.basic.url;e.skills=toSkills(s);e.hpMax=s.hp.max;e.mpMax=s.mp.max;
+  const sig=[s.hp.cur,s.mp.cur,s.san.cur].join();e.name=s.basic.name||'名無し';e.ver=s.ver;e.url=s.basic.url;e.skills=toSkills(s);e.gear=toGear(s);e.hpMax=s.hp.max;e.mpMax=s.mp.max;
   if(e.sig!==sig){e.hp=+s.hp.cur;e.mp=+s.mp.cur;e.san=+s.san.cur;e.sig=sig}else e.skills['正気度']=e.san});
  S.lib=S.lib.filter(e=>!e.sid||sheets.some(s=>s.id===e.sid));S.active=act&&S.lib.includes(act)?S.lib.indexOf(act):(S.lib.length?Math.min(S.active,S.lib.length-1):-1);saveDice()}
 function pull(){load();let ch=false;const touched=[];sheets.forEach(s=>{const e=S.lib.find(x=>x.sid===s.id);if(!e||e.hp==null)return;
@@ -1431,12 +1541,22 @@ function create(s){s.owner=uidNow();s.u=Date.now();s.sy=0;sheets.push(s);store()
 function init(){load();
  document.addEventListener('view',e=>{clearOut();if(e.detail==='dice'||e.detail==='chat')syncToDice();if(e.detail==='sheets'){if(ed)pull(),ed=sheets.find(s=>s.id===ed.id),ed?renderForm():back();else list();if(canSync()&&!ed)syncDown().then(refreshList)}});
  document.querySelectorAll('[data-new]').forEach(b=>b.addEventListener('click',()=>{const s=mk(+b.dataset.new);autoInit(s);create(s)}));
- [6,7].forEach(v=>$('imp'+v).addEventListener('click',()=>{const r=importAny($('impta').value.trim(),v),m=$('impmsg');if(!r){m.textContent='読み取れませんでした。独自方式・ココフォリアの駒・チャバレのどれかを、コピーした内容のまま貼ってください。';return}
+ const doImport=v=>{const r=importAny($('impta').value.trim(),v),m=$('impmsg');if(!r){m.textContent='読み取れませんでした。独自方式・ココフォリアの駒・チャバレ・いあきゃらテキストのどれかを、コピーした内容のまま(またはファイルのまま)入れてください。';return}
   const s=r.sheet;
-  if(r.format!=='own'){const vals=Object.values(s.ab).filter(x=>x>0),big=vals.filter(x=>x>30).length>=3,small=vals.length&&vals.every(x=>x<=18);   // 独自方式は、版が書かれている。ほかは、ボタンの版で決まるので、能力値と食い違えば確かめる
+  if(r.format!=='own'&&r.format!=='iachara'){const vals=Object.values(s.ab).filter(x=>x>0),big=vals.filter(x=>x>30).length>=3,small=vals.length&&vals.every(x=>x<=18);   // 独自方式・いあきゃらテキストは、版が書かれている。ほかは、ボタンの版で決まるので、能力値と食い違えば確かめる
    if(v===6&&big&&!confirm('能力値の大半が30を超えているので、7版のもののようです。このまま6版として取り込みますか?'))return;
    if(v===7&&small&&!confirm('能力値が小さいので6版のもののようです。このまま7版として取り込みますか?'))return}
-  $('impta').value='';m.textContent=({own:'独自方式',coco:'ココフォリア',chabare:'チャバレ'})[r.format]+'として取り込みました。';create(s)}));
+  $('impta').value='';m.textContent=({own:'独自方式',coco:'ココフォリア',chabare:'チャバレ',iachara:'いあきゃらテキスト'})[r.format]+'として取り込みました。';create(s)};
+  [6,7].forEach(v=>$('imp'+v).addEventListener('click',()=>doImport(v)));
+  // ファイルを選ぶ: 中身を入れる。版が書かれた形式(いあきゃらテキスト・独自方式)は、そのまま取り込む。ココフォリア駒・チャバレは、版を選んでもらう
+  $('impfilebtn').addEventListener('click',()=>$('impfile').click());
+  $('impfile').addEventListener('change',async()=>{const fl=$('impfile').files,f=fl&&fl[0],m=$('impmsg');if(!f)return;
+   if(f.size>1000000){m.textContent='ファイルが大きすぎます(1MBまで)。';$('impfile').value='';return}
+   let t='';try{t=await f.text()}catch(e){m.textContent='ファイルを読み込めませんでした。';$('impfile').value='';return}
+   $('impfile').value='';$('impta').value=t;const r=importAny(t.trim(),6);   // 形式を調べる(取り込むかどうかは、下で決める)
+   if(!r){m.textContent='読み取れない形式のようです。独自方式・ココフォリアの駒・チャバレ・いあきゃらテキストのファイルを選んでください。';return}
+   if(r.format==='own'||r.format==='iachara')doImport(6);   // 版は、ファイルに書かれたもの(ボタンの6は使われない)
+   else m.textContent=({coco:'ココフォリア駒',chabare:'チャバレ'})[r.format]+'のファイルを読み込みました。版を選んで、取り込んでください。'});
  const pane=$('sheet-pane');
  pane.addEventListener('input',e=>{const t=e.target;if(t.id==='skfilter'){const q=t.value.trim().toUpperCase();document.querySelectorAll('.cats tbody tr').forEach(tr=>{tr.hidden=!!q&&!tr.dataset.n.toUpperCase().includes(q)});return}
   const p=t.dataset.p;if(!p||!ed)return;let v=t.value;if(t.hasAttribute('data-n'))v=v===''?0:+v;setP(ed,p,v);if(/^skills\.\d+\.(n|sub)$/.test(p)){const tr=t.closest('tr'),k=ed.skills[+p.split('.')[1]];if(tr&&k)tr.dataset.n=fullName(k)}   // 絞り込みが、組み立てた名前を探すように

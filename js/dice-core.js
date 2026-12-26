@@ -2,7 +2,7 @@
 
 var MAX_CC=20, MAX_LIB=10, AB=['STR','CON','POW','DEX','APP','SIZ','INT','EDU'];
 var HELP=[['cc / cc3','チンチロ(回数指定、最大20)'],['dd(60)','CoC6版の成功判定'],['7dd(60)','CoC7版の成功判定'],['2d6 / 3d6+2','汎用ダイス。1d100は決定的成功・致命的失敗を表示'],
-['登録','「登録」の後ろにココフォリアの駒出力(またはいあきゃらのチャットパレット)を貼る。改行して貼ってOK。全技能を出力すること(技能が40件未満だと、出力漏れとして弾かれる)'],['確認','登録キャラのURLを表示'],['ステータス','HP・MP・SANと能力値を表示'],['san-3','HP・MP・SANの増減。hp+2 / mp=5 / san-1d3 も可'],['履歴','保存したキャラの一覧'],['使用 名前','キャラを切り替える(番号も可)'],
+['登録','「登録」の後ろにココフォリアの駒出力(またはいあきゃらのチャットパレット)を貼る。改行して貼ってOK。全技能を出力すること(技能が40件未満だと、出力漏れとして弾かれる)'],['確認','登録キャラのURLを表示'],['武器 一覧','キャラシの武器の、番号つきの一覧。「武器 1」(名前でも可)で成功率・ダメージなどを表示。持ち物・呪文も同じ(持ち物 一覧 / 呪文 一覧)'],['武器使用 1','武器の成功判定(成功率の欄の数字。無ければ技能の欄の技能の値)。名前でも可'],['呪文使用 1','呪文の成功判定(備考の「成功率 60」「1d100<60」を読む)。名前でも可'],['ステータス','HP・MP・SANと能力値を表示'],['san-3','HP・MP・SANの増減。hp+2 / mp=5 / san-1d3 も可'],['履歴','保存したキャラの一覧'],['使用 名前','キャラを切り替える(番号も可)'],
 ['dd目星','登録した技能で判定。dd 目星+10 のように補正も可'],['開始 A B 自分','行動順(DEX順)を作って一番手を指名。名前は保存キャラ。「自分」は使用中のキャラ'],['終了','次の人の手番へ'],['A 自分 追加','途中参加をDEX順に追加'],['ボス追加 名前 DEX','NPCを行動順に追加'],['除外 名前','行動順から外す(番号も可)'],['戦闘終了','行動順を消す'],['発狂表','一時的狂気・不定の狂気の症状表'],['12v10','能力値対抗(CoC6版)。成功値=50+(自分-相手)×5'],['make','CoC6版のキャラシをランダム作成'],['clear','画面のログを消す']];
 function buildHelp(){return HELP.map(function(h){return h[0]+'\n　'+h[1]}).join('\n\n')}
 
@@ -87,6 +87,41 @@ function statusUpd(t){var m=t.match(/^(hp|mp|san|正気度)\s*([+\-−ー=])\s*(
  var amt,ex=m[3].toUpperCase(),dm=m[3].match(/^(\d+)d(\d+)$/i);if(dm){amt=rs(+dm[1],+dm[2]);ex+='='+amt}else amt=parseInt(m[3],10);
  var nx=op==='+'?v+amt:op==='-'?v-amt:amt,mx=statMax(c)[key],note='';if(mx!==undefined&&nx>mx){nx=mx;note=',上限'}if(nx<0)nx=0;
  c[key.toLowerCase()]=nx;if(key==='SAN')c.skills['正気度']=nx;c.t=Date.now();save();return c.name+' '+key+' '+v+' → '+nx+' ('+op+ex+note+')'}
+// ---- 武器・持ち物・呪文(キャラシのもの)。line-bot/Gear.gs と、返す文字を同じにしてある ----
+var GEAR={w:{label:'武器',f:[['skill','技能'],['prob','成功率'],['dmg','ダメージ'],['range','射程'],['hits','攻撃回数'],['ammo','装弾数'],['dur','耐久力'],['brk','故障ナンバー'],['note','備考']]},i:{label:'持ち物',f:[['unit','単価'],['qty','個数'],['price','価格'],['note','備考']]},s:{label:'呪文',f:[['kind','種別'],['note','備考']]}};
+var GEAR_AL={'武器':'w','持ち物':'i','持物':'i','所持品':'i','呪文':'s','魔導書':'s'};
+function gnorm(s){return String(s).normalize('NFKC').replace(/\s+/g,'').toUpperCase()}
+function gtrunc(s,n){return s.length>n?s.slice(0,n)+'…':s}
+function gname(r){return r.n||'(名前なし)'}
+function gline(r,k){return (k+1)+'. '+gtrunc(gname(r),40)}
+// 番号か名前から、行を決める。戻り: {idx} か、決まらないときの {msg}
+function gfind(rows,def,a){var q=gnorm(a);
+ if(/^\d+$/.test(q)){var idx=parseInt(q,10)-1;return (idx<0||idx>=rows.length)?{msg:def.label+'は'+rows.length+'件です。1〜'+rows.length+'の番号で指定してください。'}:{idx:idx}}
+ var hit=[];rows.forEach(function(r,k){if(gnorm(gname(r))===q)hit.unshift(k);else if(gnorm(gname(r)).indexOf(q)>=0)hit.push(k)});
+ if(!hit.length)return {msg:'「'+a+'」という'+def.label+'は見つかりません。「'+def.label+' 一覧」で確認できます。'};
+ var exact=rows.filter(function(r){return gnorm(gname(r))===q}).length===1;
+ if(hit.length>1&&!exact)return {msg:'候補:\n'+hit.map(function(k){return gline(rows[k],k)}).join('\n')+'\n\n番号で指定してください(「'+def.label+' 番号」)'};
+ return {idx:hit[0]}}
+// 成功率を、文から読む: 「1d100<=35」「1d100<60」「成功率 45」「60%」の順(全角半角は区別しない)。「<」でも「<=」でも、出目が成功率以下なら成功(CoCの判定と同じ)。bare=true なら、数字だけの欄(例: 35)も読む
+function grate(text,bare){var s=String(text==null?'':text).normalize('NFKC');
+ var m=s.match(/1d100\s*(?:<=|≦|≤|<)\s*(\d{1,3})(?!\d)/i)||s.match(/成功率\s*[:：]?\s*(\d{1,3})(?!\d)/)||s.match(/(\d{1,3})\s*%/);
+ if(!m&&bare)m=s.trim().match(/^(\d{1,3})$/);return m?parseInt(m[1],10):null}
+// 武器の成功率: 「成功率」の欄の数字 → 無ければ、「技能」の欄の名前で、キャラの技能の値
+function gweaponRate(c,w){var r=grate(w.prob,true);if(r!==null)return {rate:r,from:'成功率'};
+ var sk=gnorm(w.skill||'');if(sk&&c.skills){var key=Object.keys(c.skills).filter(function(k){return gnorm(k)===sk})[0];if(key!==undefined&&typeof c.skills[key]==='number')return {rate:c.skills[key],from:'技能「'+key+'」'}}
+ return null}
+function gear(t){var um=t.match(/^(武器|呪文|魔導書)\s*使用\s+(.+)$/),m=um||t.match(/^(武器|持ち物|持物|所持品|呪文|魔導書)\s+(.+)$/);if(!m)return null;var c=cur();if(!c)return noChar();
+ var kind=GEAR_AL[m[1]],def=GEAR[kind];if(!c.gear)return 'このキャラには、武器・持ち物・呪文の情報がありません。サイトの「キャラシ」で作った(取り込んだ)キャラで見られます。';
+ var rows=c.gear[kind]||[];if(!rows.length)return def.label+'は登録されていません。';
+ var a=(m[2]||'').trim();
+ if(um){var f=gfind(rows,def,a);if(f.msg)return f.msg;var r=rows[f.idx],head=def.label+' '+(f.idx+1)+': '+gname(r),got;
+  if(kind==='w')got=gweaponRate(c,r);else{var v=grate(r.note,false);got=v===null?null:{rate:v,from:'成功率'}}
+  if(!got)return kind==='w'?head+'\n成功率が読み取れません。キャラシの成功率の欄に数字(例: 35)を入れるか、技能の欄にキャラの技能名を入れてください。':head+'\n備考から成功率が読み取れません。備考に「成功率 60」か「1d100<60」のように書いてください。';
+  var sk=Math.max(0,got.rate);return head+'('+got.from+sk+')\n'+(c.ver===7?coc7('7dd'+sk):judge6(sk))}
+ if(a===''||/^(一覧|リスト|list)$/i.test(a))return def.label+'一覧('+c.name+')\n'+rows.map(gline).join('\n')+'\n\nくわしくは「'+def.label+' 番号」で(名前でも可)';
+ var f2=gfind(rows,def,a);if(f2.msg)return f2.msg;
+ var r2=rows[f2.idx],out=def.f.filter(function(f){return r2[f[0]]!==undefined&&r2[f[0]]!==''}).map(function(f){return f[1]+': '+r2[f[0]]});
+ return def.label+' '+(f2.idx+1)+': '+gname(r2)+'\n'+(out.length?out.join('\n'):'(くわしい情報は、登録されていません)')}
 function confirmCmd(t){if(t!=='確認')return null;var c=cur();if(!c)return noChar();return c.url?c.name+'\n'+c.url:c.name+'\n(URLは登録されていません)'}
 function history(t){if(t!=='履歴')return null;if(!S.lib.length)return '保存されたキャラはありません。';var a=cur();return '保存済みのキャラ\n'+S.lib.map(function(c,k){return (k+1)+'. '+c.name+(c===a?'(使用中)':'')}).join('\n')+'\n\n切り替えは「使用 名前」(番号でも可)'}
 function findLib(q0){var q=nn(q0),i;if(/^\d+$/.test(q)&&S.lib[+q-1])return{c:S.lib[+q-1]};
@@ -126,7 +161,7 @@ function turn(raw){var t=raw.normalize('NFKC').trim(),m;
 
 // ---- dispatch ----
 function handle(raw){var t=raw.normalize('NFKC').trim();if(/^6dd/i.test(t))t=t.slice(1);if(t.toLowerCase()==='help')return buildHelp();
- return turn(raw)||make(t)||register(raw)||confirmCmd(t)||history(t)||useCmd(t)||statusUpd(t)||statusCmd(t)||insanity(t)||resist(t)||chinchiro(t)||coc7(t)||coc6(t)||ddNamed(t)||rollNdm(t)||null}
+ return turn(raw)||make(t)||register(raw)||confirmCmd(t)||history(t)||useCmd(t)||statusUpd(t)||statusCmd(t)||gear(t)||insanity(t)||resist(t)||chinchiro(t)||coc7(t)||coc6(t)||ddNamed(t)||rollNdm(t)||null}
 
 
 export {handle,S,cur,save,statMax,statCur};

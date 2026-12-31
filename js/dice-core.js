@@ -1,7 +1,7 @@
 // ダイス判定ロジック(Code.gsからの移植)。UIは含まない。
 
 var MAX_CC=20, MAX_LIB=10, AB=['STR','CON','POW','DEX','APP','SIZ','INT','EDU'];
-var HELP=[['cc / cc3','チンチロ(回数指定、最大20)'],['dd(60)','CoC6版の成功判定'],['7dd(60)','CoC7版の成功判定'],['2d6 / 3d6+2','汎用ダイス。1d100は決定的成功・致命的失敗を表示'],
+var HELP=[['cc / cc3','チンチロ(回数指定、最大20)'],['dd(60)','CoC6版の成功判定'],['7dd(60)','CoC7版の成功判定'],['2d6 / 3d6+2','汎用ダイス。1d100は決定的成功・致命的失敗を表示'],['1d3+db / 1d6+1d5','補正つきのロール。db は使用中のキャラのダメージボーナス'],
 ['登録','「登録」の後ろにココフォリアの駒出力(またはいあきゃらのチャットパレット)を貼る。改行して貼ってOK。全技能を出力すること(技能が40件未満だと、出力漏れとして弾かれる)'],['確認','登録キャラのURLを表示'],['武器 一覧','キャラシの武器の、番号つきの一覧。「武器 1」(名前でも可)で成功率・ダメージなどを表示。持ち物・呪文も同じ(持ち物 一覧 / 呪文 一覧)'],['武器使用 1','武器の成功判定(成功率の欄の数字。無ければ技能の欄の技能の値)。名前でも可'],['呪文使用 1','呪文の成功判定(備考の「成功率 60」「1d100<60」を読む)。名前でも可'],['ステータス','HP・MP・SANと能力値を表示'],['san-3','HP・MP・SANの増減。hp+2 / mp=5 / san-1d3 も可'],['履歴','保存したキャラの一覧'],['使用 名前','キャラを切り替える(番号も可)'],
 ['dd目星','登録した技能で判定。dd 目星+10 のように補正も可'],['開始 A B 自分','行動順(DEX順)を作って一番手を指名。名前は保存キャラ。「自分」は使用中のキャラ'],['終了','次の人の手番へ'],['A 自分 追加','途中参加をDEX順に追加'],['ボス追加 名前 DEX','NPCを行動順に追加'],['除外 名前','行動順から外す(番号も可)'],['戦闘終了','行動順を消す'],['発狂表','一時的狂気・不定の狂気の症状表'],['12v10','能力値対抗(CoC6版)。成功値=50+(自分-相手)×5'],['make','CoC6版のキャラシをランダム作成'],['clear','画面のログを消す']];
 function buildHelp(){return HELP.map(function(h){return h[0]+'\n　'+h[1]}).join('\n\n')}
@@ -30,6 +30,27 @@ function judge6(k){var r=ri(1,100),ok=r<=k,mk='';if(ok&&r<=5)mk='[決定的成�
 function coc6(t){var m=t.match(/^dd\s*\(?(\d{1,3})\)?$/i);return m?judge6(+m[1]):null}
 function resist(t){var m=t.match(/^\(?(\d{1,3})\)?v\(?(\d{1,3})\)?$/i);if(!m)return null;var a=+m[1],b=+m[2],rate=Math.max(0,Math.min(100,50+(a-b)*5)),r=ri(1,100),ok=r<=rate,mk='';
  if(ok&&r<=5)mk='[決定的成功]';else if(!ok&&r>=96)mk='[致命的失敗]';return a+'v'+b+' 1D100<='+rate+' → '+r+mk+' '+(ok?'成功':'失敗')}
+
+// ---- 補正つきのロール(1d3+db・1d6+1d5・2d6+1d4+2 など)。line-bot/Code.gs の rollExpr と同じ ----
+var EXPR_RE=/^(?:\d{1,3}d\d{1,4}|\d{1,5}|db)(?:\s*[+\-−]\s*(?:\d{1,3}d\d{1,4}|\d{1,5}|db))+$/i;
+// キャラの db(STR+SIZ)。7版は能力値そのまま、6版は×5で持っている。版の無い登録キャラは、能力値が30を超えていれば7版とみなす
+function charDb(c){var s=c.skills['STR×5'],z=c.skills['SIZ×5'];if(s===undefined||z===undefined)return null;
+ if(c.ver!==7){s/=5;z/=5}var seven=c.ver===7||(c.ver!==6&&(s>30||z>30)),t=s+z;
+ if(!seven)return db(t);
+ if(t<=64)return '-2';if(t<=84)return '-1';if(t<=124)return '0';if(t<=164)return '+1D4';if(t<=204)return '+1D6';return '+'+(2+Math.floor((t-205)/80))+'D6'}
+function rollExpr(t){if(!EXPR_RE.test(t)||!/d/i.test(t))return null;
+ var tk=('+'+t.replace(/\s+/g,'').replace(/−/g,'-')).match(/[+-][^+-]+/g);if(tk.length>10)return '一度に足せるのは10項目までです。';
+ var total=0,head='',detail='',usedDb=false,dice=0;
+ for(var i=0;i<tk.length;i++){var sign=tk[i].charAt(0)==='-'?-1:1,w=tk[i].slice(1),label=w.toUpperCase(),val=w;
+  if(label==='DB'){var c=cur();if(!c)return noChar();var d=charDb(c);if(d===null)return 'このキャラには STR・SIZ が登録されていないので、db を計算できません。「1d3+1d4」のように数字で指定してください。';
+   usedDb=true;label='DB('+d+')';val=d.replace(/^\+/,'');if(val.charAt(0)==='-'){sign=-sign;val=val.slice(1)}}
+  var m=val.match(/^(\d+)d(\d+)$/i),sub,shown;
+  if(m){var n=+m[1],f=+m[2];dice+=n;if(n<1||dice>100||f<2||f>1000)return 'ダイスの数は合わせて1〜100個、面数は2〜1000で指定してください。';
+   var r=[];for(var k=0;k<n;k++)r.push(ri(1,f));sub=r.reduce(function(a,b){return a+b},0);shown='['+r.join(',')+']'}
+  else{sub=+val;shown=String(sub)}
+  total+=sign*sub;head+=(i?(tk[i].charAt(0)):'')+label;detail+=(i?(sign<0?' - ':' + '):(sign<0?'-':''))+shown}
+ if(usedDb&&total<0){total=0;detail+=' → 0未満は0'}
+ return head+' → '+total+' ('+detail+')'}
 
 // ---- chinchiro ----
 function jc(d){var s=d.slice().sort(function(a,b){return a-b});
@@ -161,7 +182,7 @@ function turn(raw){var t=raw.normalize('NFKC').trim(),m;
 
 // ---- dispatch ----
 function handle(raw){var t=raw.normalize('NFKC').trim();if(/^6dd/i.test(t))t=t.slice(1);if(t.toLowerCase()==='help')return buildHelp();
- return turn(raw)||make(t)||register(raw)||confirmCmd(t)||history(t)||useCmd(t)||statusUpd(t)||statusCmd(t)||gear(t)||insanity(t)||resist(t)||chinchiro(t)||coc7(t)||coc6(t)||ddNamed(t)||rollNdm(t)||null}
+ return turn(raw)||make(t)||register(raw)||confirmCmd(t)||history(t)||useCmd(t)||statusUpd(t)||statusCmd(t)||gear(t)||insanity(t)||resist(t)||chinchiro(t)||coc7(t)||coc6(t)||ddNamed(t)||rollNdm(t)||rollExpr(t)||null}
 
 
 export {handle,S,cur,save,statMax,statCur};
